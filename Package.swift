@@ -4,7 +4,7 @@ import PackageDescription
 let package = Package(
     name: "amcp",
     platforms: [.macOS(.v14)],
-    products: [.library(name: "AMCPCore", targets: ["AMCPCore"])],
+    products: [.executable(name: "amcp", targets: ["amcp"])],
     dependencies: [.package(url: "https://github.com/modelcontextprotocol/swift-sdk.git", exact: "0.12.1")],
     targets: [
         .systemLibrary(name: "CSQLite", pkgConfig: "sqlite3"),
@@ -13,6 +13,8 @@ let package = Package(
         .target(name: "RemindersBackend", dependencies: ["AMCPCore"]),
         .target(name: "MessagesReader", dependencies: ["AMCPCore"]),
         .target(name: "NotesReader", dependencies: ["AMCPCore", "CZlib"]),
-        .testTarget(name: "AMCPTests", dependencies: ["AMCPCore", "RemindersBackend", "MessagesReader", "NotesReader", "CSQLite", "CZlib"], exclude: ["ApplicationTests.swift"]),
+        .target(name: "AMCPServer", dependencies: ["AMCPCore", "RemindersBackend", "MessagesReader", "NotesReader", .product(name: "MCP", package: "swift-sdk")]),
+        .executableTarget(name: "amcp", dependencies: ["AMCPServer"]),
+        .testTarget(name: "AMCPTests", dependencies: ["AMCPServer", "CSQLite", "CZlib"]),
     ]
 )
