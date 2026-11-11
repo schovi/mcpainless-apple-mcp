@@ -1,0 +1,19 @@
+# Draft only. Source builds do not establish stable TCC identity.
+class AmcpSrc < Formula
+  desc "Local Apple MCP bridge, built from source"
+  homepage "PROJECT_HOMEPAGE"
+  url "SOURCE_ARCHIVE_URL"
+  sha256 "SOURCE_SHA256"
+  license "Apache-2.0"
+  depends_on :macos
+  depends_on xcode: :build
+
+  def install
+    system "swift", "build", "-c", "release", "--disable-sandbox"
+    bin.install ".build/release/amcp"
+  end
+
+  test do
+    assert_match "serve --stdio", shell_output("#{bin}/amcp --help")
+  end
+end
