@@ -8,7 +8,11 @@ let package = Package(
     dependencies: [.package(url: "https://github.com/modelcontextprotocol/swift-sdk.git", exact: "0.12.1")],
     targets: [
         .systemLibrary(name: "CSQLite", pkgConfig: "sqlite3"),
+        .systemLibrary(name: "CZlib", pkgConfig: "zlib"),
         .target(name: "AMCPCore", dependencies: ["CSQLite"]),
-        .testTarget(name: "AMCPTests", dependencies: ["AMCPCore"], exclude: ["ReaderTests.swift", "ReminderWriterTests.swift", "ApplicationTests.swift"]),
+        .target(name: "RemindersBackend", dependencies: ["AMCPCore"]),
+        .target(name: "MessagesReader", dependencies: ["AMCPCore"]),
+        .target(name: "NotesReader", dependencies: ["AMCPCore", "CZlib"]),
+        .testTarget(name: "AMCPTests", dependencies: ["AMCPCore", "RemindersBackend", "MessagesReader", "NotesReader", "CSQLite", "CZlib"], exclude: ["ApplicationTests.swift"]),
     ]
 )
