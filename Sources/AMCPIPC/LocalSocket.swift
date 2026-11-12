@@ -80,26 +80,4 @@ public enum LocalSocket {
             }
         }
     }
-    public static func relay(_ descriptor: Int32) throws {
-        let writer = dup(descriptor)
-        guard writer >= 0 else { throw AMCPError.unavailable("Cannot duplicate socket") }
-        DispatchQueue.global().async {
-            defer { shutdown(writer, SHUT_WR); close(writer) }
-            var buffer = [UInt8](repeating: 0, count: 16_384)
-            while true {
-                let count = Darwin.read(STDIN_FILENO, &buffer, buffer.count)
-                if count < 0 && errno == EINTR { continue }
-                if count <= 0 { return }
-                if (try? write(Data(buffer.prefix(count)), to: writer)) == nil { return }
-            }
-        }
-        var buffer = [UInt8](repeating: 0, count: 16_384)
-        while true {
-            let count = Darwin.read(descriptor, &buffer, buffer.count)
-            if count < 0 && errno == EINTR { continue }
-            if count == 0 { return }
-            guard count > 0 else { throw AMCPError.unavailable("Cannot read daemon response") }
-            try write(Data(buffer.prefix(count)), to: STDOUT_FILENO)
-        }
-    }
 }

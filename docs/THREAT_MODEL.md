@@ -13,7 +13,7 @@ The observed TCC responsibility follows the launcher, even with domain-specific 
 The daemon therefore retains responsibility for helper access. Separate processes do not prove separate grants.
 Signed XPC bundle identities and a granted-permission matrix remain release requirements.
 The private Unix socket checks peer UID in both directions. It trusts callers running as the same user.
-The in-process fallback uses the CLI host's permission context and prints a fallback notice to stderr.
+The explicit `--in-process` mode uses the CLI host's permission context. The default path never does.
 
 Database snapshots reduce direct access risk but copy private content into temporary storage.
 Normal cleanup removes copies; crashes and filesystem snapshots can retain data.

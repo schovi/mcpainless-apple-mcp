@@ -1,11 +1,11 @@
 # Security boundaries
 
-The default path relays stdio to a user daemon, which launches domain-specific subprocess helpers.
+The stdio shim forwards each request to a user daemon, which launches domain-specific subprocess helpers. The shim reads no Apple data.
 Both Unix socket peers verify the same UID. The socket uses mode 0600 inside a private directory.
 The reader helper has no EventKit backend; the Reminders helper has no Notes or Messages reader.
 The Contacts helper reads only Contacts. The daemon joins contact names into Messages results.
 The reader never receives contact records, only normalized handle keys for a `contact` filter.
-Helpers validate domain ownership and reload policy. The in-process fallback retains the original module boundaries.
+Helpers validate domain ownership and reload policy. The explicit `--in-process` mode retains the original module boundaries.
 The TCC spike attributed agent-launched helper access to amcpd. This build does not establish separate helper TCC grants.
 The MCP client can read any enabled domain that the responsible process can access.
 

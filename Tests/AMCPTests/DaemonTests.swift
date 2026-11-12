@@ -137,3 +137,71 @@ import AMCPIPC
         #expect(response.error?.contains("domain denied") == true)
     }
 }
+
+private func startDaemon(_ environment: [String: String], socket: URL) async throws -> Process {
+    let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+    let process = Process()
+    process.executableURL = root.appendingPathComponent(".build/debug/amcpd")
+    process.arguments = ["--daemon"]
+    process.environment = environment
+    process.standardOutput = FileHandle.nullDevice
+    process.standardError = FileHandle.nullDevice
+    try process.run()
+    for _ in 0..<200 {
+        if let descriptor = try LocalSocket.connect(path: socket.path) { close(descriptor); return process }
+        try await Task.sleep(for: .milliseconds(20))
+    }
+    process.terminate()
+    throw AMCPError.unavailable("Test daemon did not start")
+}
+
+@Test func shimSessionSurvivesAStoppedAndRestartedDaemon() async throws {
+    let directory = URL(fileURLWithPath: "/tmp/amcp-shim-\(UUID().uuidString.prefix(8))")
+    try privateDirectory(directory)
+    defer { try? FileManager.default.removeItem(at: directory) }
+    var policy = Policy()
+    try policy.set(.reminders, .off)
+    try policy.save(to: directory.appendingPathComponent("policy.json"))
+    let socket = directory.appendingPathComponent("amcpd.sock")
+    let environment = ProcessInfo.processInfo.environment.merging([
+        "AMCP_DATA_DIR": directory.path, "AMCP_SOCKET_PATH": socket.path, "AMCP_DAEMON_WAIT_SECONDS": "0.3",
+        "AMCP_MESSAGES_DB": fixture("chat.db").path, "AMCP_NOTES_DB": fixture("NoteStore.sqlite").path,
+    ]) { _, value in value }
+    let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+    let shim = Process()
+    shim.executableURL = root.appendingPathComponent(".build/debug/amcp")
+    shim.arguments = ["serve", "--stdio"]
+    shim.environment = environment
+    let input = Pipe(), output = Pipe()
+    shim.standardInput = input
+    shim.standardOutput = output
+    shim.standardError = FileHandle.nullDevice
+    try shim.run()
+    defer { try? input.fileHandleForWriting.close(); shim.terminate(); shim.waitUntilExit() }
+    var identifier = 0
+    func rpc(_ method: String, _ params: String) throws -> String {
+        identifier += 1
+        try input.fileHandleForWriting.write(contentsOf: Data(#"{"jsonrpc":"2.0","id":\#(identifier),"method":"\#(method)","params":\#(params)}"#.utf8 + [10]))
+        var line = Data()
+        while let byte = try output.fileHandleForReading.read(upToCount: 1), !byte.isEmpty, byte[0] != 10 { line.append(byte) }
+        return String(decoding: line, as: UTF8.self)
+    }
+    let folders = #"{"name":"notes_folders","arguments":{}}"#
+    // The shim answers the handshake itself, with no daemon at all.
+    #expect(try rpc("initialize", #"{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"t","version":"1"}}"#).contains("serverInfo"))
+    try input.fileHandleForWriting.write(contentsOf: Data(#"{"jsonrpc":"2.0","method":"notifications/initialized"}"#.utf8 + [10]))
+    // Daemon down: tools are listed from policy, and a call fails with the fix, never with another process's permissions.
+    let listed = try rpc("tools/list", "{}")
+    #expect(listed.contains("notes_folders") && !listed.contains("reminders_lists"))
+    let down = try rpc("tools/call", folders)
+    #expect(down.contains(#""isError":true"#) && down.contains("background service is not running"))
+    var daemon = try await startDaemon(environment, socket: socket)
+    #expect(try rpc("tools/call", folders).contains("Fixture folder"))
+    daemon.terminate(); daemon.waitUntilExit()
+    #expect(try rpc("tools/call", folders).contains("background service is not running"))
+    daemon = try await startDaemon(environment, socket: socket)
+    defer { daemon.terminate(); daemon.waitUntilExit() }
+    // Same shim, same MCP session, new daemon.
+    #expect(try rpc("tools/call", folders).contains("Fixture folder"))
+    #expect(shim.isRunning)
+}

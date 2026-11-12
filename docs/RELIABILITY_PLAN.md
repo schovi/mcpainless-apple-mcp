@@ -1,6 +1,6 @@
 # AMCP reliability plan
 
-Status: decisions accepted 2026-11-12. Phase 0 and phase 8 are done. Extends `PLAN.md`. Priority: reads first, writes second, setup UX in parallel.
+Status: decisions accepted 2026-11-12. Phase 0, phase 8, and phase 1 items 4 and 5 are done. Extends `PLAN.md`. Priority: reads first, writes second, setup UX in parallel.
 
 ## Target
 
@@ -112,8 +112,8 @@ Each phase ends in a state the tests can assert. One commit per numbered item.
 1. `Sources/AMCPCore/Audit.swift`: add `duration_ms` and `error_code`. Add size-based rotation (keep 1 old file) for `audit.jsonl` and `amcpd.log`.
 2. New `amcp doctor --schema`: prints table and column names plus `Z_PRIMARYKEY` entity names for all three stores. Names only. Output goes to `Fixtures/schemas/macos-<version>.json`.
 3. New `amcp doctor --coverage`: counts only. Messages with decoded text / with `decode_error`. Notes decoded / unsupported. This is the live accuracy number.
-4. `Sources/AMCPIPC/DaemonClient.swift`: accept tool arguments and `tools/list`. Retry connect for 15 s on `ENOENT`/`ECONNREFUSED` (launchd respawn is throttled to 10 s).
-5. `Sources/amcp/CLI.swift`, `Sources/AMCPServer/MCPServer.swift`: implement decision 2 and 3. A read call that loses its connection is sent again once. A write call returns `outcome_unknown` and is never sent again.
+4. Done. `Sources/AMCPIPC/DaemonClient.swift`: accept tool arguments and `tools/list`. Retry connect for 15 s on `ENOENT`/`ECONNREFUSED` (launchd respawn is throttled to 10 s).
+5. Done. `Sources/amcp/CLI.swift`, `Sources/AMCPServer/MCPServer.swift`: implement decision 2 and 3. A read call that loses its connection is sent again once. A write call returns `outcome_unknown` and is never sent again.
 6. `Sources/AMCPCore/Models.swift`: `AMCPError` gains a stable code and a `hint`. `MCPServer.swift` returns `{"error":{"code","message","hint","retryable"}}` with `isError: true`.
 7. Daemon-side cache of schema checks and the Contacts index, keyed by source fingerprint. `tools/list` stops taking two snapshots per call.
 
@@ -179,7 +179,7 @@ Principles: no Save button, no manual restart, no step order to remember, plain 
 
 1. **Autosave.** A toggle writes the policy at once. The daemon already reloads the policy per call. Remove "Save Selections" and every "save first" gate.
 2. **Live status.** Poll every 2 s while the window is visible, and on app activation. A grant flips the badge to Ready without a click.
-3. **Self-healing service.** Start the service when it is not running. Restart it once when the app can read a store and the daemon cannot. Move "Restart" to Advanced.
+3. **Self-healing service.** Done in part: setup starts a stopped service when it opens, and Ready needs a running service. Open: start the service when it is not running at any time. Restart it once when the app can read a store and the daemon cannot. Move "Restart" to Advanced.
 4. **Welcome flow** on first run, three steps with a progress header:
    - Choose apps: one card per app with icon, switch, and for Reminders an access picker (Read, Read and change).
    - Allow access: one row per needed permission with a live check mark. Full Disk Access shows numbered steps, a draggable AMCP icon, and Open Settings.

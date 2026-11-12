@@ -26,9 +26,9 @@ Running `amcp` without arguments opens the same window. Every domain is optional
 Use **Start or Restart Service** in setup so the daemon runs from the same app bundle.
 See [setup instructions](docs/SETUP.md), including preparation without opening a window.
 
-`serve --stdio` relays to the daemon's private Unix socket.
-If no daemon is available, it prints a notice to stderr and runs in process.
-`serve --stdio --in-process` explicitly selects fallback mode.
+`serve --stdio` holds the MCP session and sends each request to the daemon over its private Unix socket, one short connection per request.
+A daemon restart or upgrade does not end the session. Without a daemon, a tool call returns an error that says to open AMCP.app.
+It never reads Apple data itself. `serve --stdio --in-process` explicitly selects in-process mode, with the client's own permissions.
 `uninstall-agent` unloads the service and removes its plist; it retains audit and policy files.
 
 Default policy exposes 11 read tools for Reminders, Notes, Messages and status.

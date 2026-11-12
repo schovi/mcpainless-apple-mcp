@@ -89,3 +89,26 @@ private func accessStatus(_ status: String = "off") -> JSON {
     #expect(await starts.count == 1)
     #expect(requests == 0)
 }
+
+@Test @MainActor func setupStartsAStoppedServiceAndReportsReadyOnlyWithIt() async throws {
+    let directory = try temporaryDirectory()
+    defer { try? FileManager.default.removeItem(at: directory) }
+    actor Service {
+        var running = false, starts = 0
+        func start() { running = true; starts += 1 }
+    }
+    let service = Service()
+    let model = try SetupModel(paths: DataPaths(root: directory), applicationURL: directory.appendingPathComponent("AMCP.app"), checkStatus: {
+        guard case .object(var status) = accessStatus("ok") else { return .null }
+        status["background_service_running"] = .bool(await service.running)
+        return .object(status)
+    }, startBackgroundService: { await service.start() })
+    await model.checkAccess()
+    // Granted permissions without the service are not usable by any client.
+    #expect(model.status(for: .notes) == "Service not running")
+    await model.startServiceIfStopped()
+    #expect(await service.starts == 1)
+    #expect(model.status(for: .notes) == "Ready")
+    await model.startServiceIfStopped()
+    #expect(await service.starts == 1)
+}

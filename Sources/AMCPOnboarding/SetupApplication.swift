@@ -42,8 +42,8 @@ private final class SetupDelegate: NSObject, NSApplicationDelegate, NSMenuItemVa
         self.window = window
         buildMenu()
         showWindow()
-        // Status checks never prompt for consent, so show current grants instead of "Not checked".
-        Task { await model.checkAccess() }
+        // Status checks never prompt for consent. A stopped service starts here, so no manual step is needed after an install.
+        Task { await model.startServiceIfStopped() }
     }
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { false }
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool { showWindow(); return true }

@@ -24,12 +24,19 @@ struct CLI {
         case ["setup", "--prepare"]:
             print(try SetupBundle.prepare(sourceDirectory: directory, paths: paths).path)
         case ["serve", "--stdio"]:
-            if let descriptor = try LocalSocket.connect(path: paths.socket.path, refusedRetries: 10) {
-                defer { close(descriptor) }
-                try await Task.detached { try LocalSocket.relay(descriptor) }.value
-            } else {
-                FileHandle.standardError.write(Data("amcp: daemon unavailable; using in-process permissions. Run amcp setup for onboarding.\n".utf8))
-                try await MCPService.serve(application: Application(paths: paths))
+            // No in-process fallback: this process runs with the MCP client's permissions, not AMCP's.
+            let wait = ProcessInfo.processInfo.environment["AMCP_DAEMON_WAIT_SECONDS"].flatMap(TimeInterval.init) ?? 10
+            try await MCPService.serve(paths: paths) { method, params in
+                var name: String?
+                if case .object(let object) = params { name = object["name"]?.string }
+                let writes = method == "tools/call" && Router.routes.first { $0.tool == name }?.writes != false
+                do { return try DaemonClient.request(method, params: params, socket: paths.socket, wait: wait) }
+                catch is DaemonClient.ConnectionLost {
+                    // The daemon restarted during the call. A read is safe to send again; a write is not.
+                    guard !writes else { throw AMCPError.unavailable("The AMCP service restarted during this call. Its outcome is unknown. Check the result before you repeat it.") }
+                    do { return try DaemonClient.request(method, params: params, socket: paths.socket, wait: wait) }
+                    catch is DaemonClient.ConnectionLost { throw AMCPError.unavailable("The AMCP service stopped during this call; try again.") }
+                }
             }
         case ["serve", "--stdio", "--in-process"]:
             try await MCPService.serve(application: Application(paths: paths))
@@ -41,7 +48,10 @@ struct CLI {
             print("Uninstalled \(AgentInstallation.label)")
         case ["doctor"]:
             if let result = try DaemonClient.call(tool: "amcp_status", socket: paths.socket) { print(try result.encoded()) }
-            else { print(try await Application(paths: paths).doctor().encoded()) }
+            else {
+                FileHandle.standardError.write(Data("amcp: the background service is not running; this shows this terminal's own access, not the service's. Open AMCP.app to start it.\n".utf8))
+                print(try await Application(paths: paths).doctor().encoded())
+            }
         case ["doctor", "--in-process"]:
             print(try await Application(paths: paths).doctor().encoded())
         case ["doctor", "--helpers"]:

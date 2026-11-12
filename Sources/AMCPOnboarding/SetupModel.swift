@@ -96,7 +96,8 @@ public final class SetupModel: ObservableObject {
         if selection.mode(for: domain) != savedPolicy.mode(for: domain) { return "Save to apply" }
         if selection.mode(for: domain) == .off { return "Not exposed" }
         switch statuses[domain] {
-        case "ok": return "Ready"
+        // Clients reach Apple data only through the service; without it nothing is ready.
+        case "ok": return serviceRunning ? "Ready" : "Service not running"
         case "missing permission": return "Access not granted"
         case "denied", "restricted": return "Access denied"
         case "off": return "Disabled in policy"
@@ -169,6 +170,11 @@ public final class SetupModel: ObservableObject {
             message = "Background service started with your saved selections."
             try await refreshStatuses()
         } catch { self.error = error.localizedDescription }
+    }
+    /// Called when the window opens: a stopped service is the usual reason that clients see no access.
+    public func startServiceIfStopped() async {
+        await checkAccess()
+        if !serviceRunning, error == nil { await startService() }
     }
     public func openSettings(_ pane: PrivacyPane) {
         let allowed = switch pane {

@@ -3,7 +3,7 @@
 ## Choices
 
 SwiftPM modules follow `PLAN.md`; a user LaunchAgent hosts MCP sessions and supervises two subprocess backends.
-The CLI relays stdio over a same-user Unix socket, with an explicit in-process fallback.
+The CLI holds the MCP session and calls the daemon over a same-user Unix socket, one connection per request. In-process mode is explicit only.
 The TCC spike found launcher attribution: T3 for direct execution, and amcpd for agent-launched helpers.
 Separate executables narrow responsibilities but do not provide independent TCC grants in this unsigned topology.
 
@@ -28,8 +28,13 @@ Saving, checking access and starting the service never request consent. The MCP 
 The setup window's service button migrates AMCP's agent to the bundled executable path.
 App-to-agent grant inheritance and upgrade retention remain unverified; the original TCC spike tested unbundled binaries.
 
-`amcp serve --stdio` connects to `amcpd.sock`; only ENOENT/ECONNREFUSED permit fallback.
-`--in-process` explicitly selects the original mode. Other socket failures stop the CLI.
+`amcp serve --stdio` answers the MCP handshake itself and forwards `tools/list` and `tools/call` to `amcpd.sock`.
+It waits up to 10 seconds for a starting daemon, then returns a tool error that names the fix. There is no silent in-process fallback:
+that mode ran with the MCP client's permissions, so a stopped service looked like a missing permission.
+A read that loses its connection is sent again once. A write is not; its error says the outcome is unknown.
+With the daemon down, `tools/list` comes from the policy file, so the session works once the daemon is back.
+`--in-process` explicitly selects the original mode.
+The setup window starts a stopped service when it opens, and shows Ready only while the service runs.
 The socket uses mode 0600 inside a private directory. Both peers verify the same UID with `getpeereid`.
 A per-root file lock prevents competing daemons. Each connection owns a separate MCP session.
 The transport drains pending responses after stdin closes.
