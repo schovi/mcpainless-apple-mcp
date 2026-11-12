@@ -104,7 +104,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('action', choices=['stop', 'install'])
     parser.add_argument('--applications-dir', type=Path, default=Path('/Applications'))
-    parser.add_argument('--signing-identity', default='Apple Development')
+    parser.add_argument('--signing-identity', default='Developer ID Application')
     arguments = parser.parse_args()
     if arguments.action == 'stop':
         stop()

@@ -2,7 +2,7 @@
 
 SWIFT ?= swift
 APPLICATIONS_DIR ?= /Applications
-SIGNING_IDENTITY ?= Apple Development
+SIGNING_IDENTITY ?= Developer ID Application
 
 .PHONY: build stop install reinstall
 
