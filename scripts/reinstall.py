@@ -1,0 +1,106 @@
+#!/usr/bin/env python3
+"""Stop AMCP or install its release bundle without opening consent dialogs."""
+import argparse
+import os
+from pathlib import Path
+import plistlib
+import shutil
+import signal
+import subprocess
+import tempfile
+import time
+import uuid
+
+ROOT = Path(__file__).resolve().parents[1]
+IDENTIFIER = 'cz.schovi.amcp'
+EXECUTABLES = {'amcp', 'amcpd', 'amcp-reader-helper', 'amcp-reminders-helper'}
+
+
+def stop():
+    configuration = Path.home() / 'Library/LaunchAgents/cz.schovi.amcp.plist'
+    if configuration.exists():
+        with configuration.open('rb') as source:
+            if plistlib.load(source).get('Label') != IDENTIFIER:
+                raise RuntimeError('Refusing to remove an unrelated LaunchAgent')
+    job = f'gui/{os.getuid()}/{IDENTIFIER}'
+    result = subprocess.run(['/bin/launchctl', 'print', job], capture_output=True, text=True)
+    if result.returncode == 0:
+        subprocess.run(['/bin/launchctl', 'bootout', job], check=True)
+    elif 'Could not find service' not in result.stderr:
+        raise RuntimeError(f'Cannot inspect AMCP agent: {result.stderr.strip()}')
+    configuration.unlink(missing_ok=True)
+    output = subprocess.check_output(['/bin/ps', '-U', str(os.getuid()), '-o', 'pid=,comm='], text=True)
+    processes = []
+    for line in output.splitlines():
+        identifier, executable = line.strip().split(None, 1)
+        if Path(executable).name in EXECUTABLES:
+            processes.append(int(identifier))
+    for identifier in processes:
+        try:
+            os.kill(identifier, signal.SIGTERM)
+        except ProcessLookupError:
+            pass
+    deadline = time.monotonic() + 5
+    while processes:
+        remaining = []
+        for identifier in processes:
+            try:
+                os.kill(identifier, 0)
+                remaining.append(identifier)
+            except ProcessLookupError:
+                pass
+        processes = remaining
+        if processes and time.monotonic() >= deadline:
+            raise RuntimeError(f'AMCP did not stop: PIDs {processes}. Close it before reinstalling.')
+        if processes:
+            time.sleep(0.05)
+    print('AMCP stopped; policy and audit logs retained')
+
+
+def install(applications_directory):
+    destination = applications_directory / 'AMCP.app'
+    if destination.is_symlink():
+        raise RuntimeError('Refusing to replace a symlink at AMCP.app')
+    if destination.exists():
+        with (destination / 'Contents/Info.plist').open('rb') as source:
+            if plistlib.load(source).get('CFBundleIdentifier') != IDENTIFIER:
+                raise RuntimeError('Refusing to replace an unrelated application')
+    with tempfile.TemporaryDirectory(prefix='amcp-install-') as directory:
+        environment = os.environ | {'AMCP_DATA_DIR': directory}
+        result = subprocess.check_output([str(ROOT / '.build/release/amcp'), 'setup', '--prepare'], env=environment, text=True)
+        source = Path(result.strip())
+        applications_directory.mkdir(parents=True, exist_ok=True)
+        staging = applications_directory / f'.AMCP-install-{uuid.uuid4()}.app'
+        backup = applications_directory / f'.AMCP-previous-{uuid.uuid4()}.app'
+        try:
+            subprocess.run(['/usr/bin/ditto', str(source), str(staging)], check=True)
+            if destination.exists():
+                destination.rename(backup)
+            try:
+                staging.rename(destination)
+            except BaseException:
+                if backup.exists():
+                    backup.rename(destination)
+                raise
+            if backup.exists():
+                shutil.rmtree(backup)
+        finally:
+            if staging.exists():
+                shutil.rmtree(staging)
+    print(f'Installed {destination}')
+    print(f'Open {destination}, then use Start or Restart Service when ready.')
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('action', choices=['stop', 'install'])
+    parser.add_argument('--applications-dir', type=Path, default=Path('/Applications'))
+    arguments = parser.parse_args()
+    if arguments.action == 'stop':
+        stop()
+    else:
+        install(arguments.applications_dir.expanduser().resolve())
+
+
+if __name__ == '__main__':
+    main()

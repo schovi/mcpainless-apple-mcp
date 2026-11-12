@@ -10,6 +10,17 @@ swift test
 .build/debug/amcp serve --stdio
 ```
 
+To reinstall into `/Applications`:
+
+```sh
+make reinstall
+open /Applications/AMCP.app
+```
+
+`reinstall` stops AMCP and removes its login agent, builds a release, then replaces `/Applications/AMCP.app`.
+It retains policy and audit logs. Use **Start or Restart Service** in the installed app when ready.
+The installer does not open GUI or consent dialogs. `/Applications` must be writable by your user.
+
 `amcp setup` opens a native window to select domains, save policy, request Reminders access and open privacy settings.
 Running `amcp` without arguments opens the same window. Every domain is optional.
 Use **Start or Restart Service** in setup so the daemon runs from the same app bundle.
