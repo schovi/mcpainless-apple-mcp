@@ -36,7 +36,7 @@ public struct Policy: Codable, Sendable {
         try privateDirectory(url.deletingLastPathComponent())
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
-        try encoder.encode(self).write(to: url, options: [.atomic, .completeFileProtection])
+        try encoder.encode(self).write(to: url, options: [.atomic])
         try FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: url.path)
     }
 }
