@@ -11,6 +11,12 @@ Policy defaults to read for Reminders, Notes and Messages. Off disables listing 
 Write enables only Reminders create, update and complete. No delete or send tool exists.
 Reminders writes persist through EventKit without a confirmation dialog after explicit write enablement.
 
+The setup window persists policy and exposes explicit permission actions for selected domains.
+Only a human click on Request Access invokes Reminders consent. No MCP permission-request tool exists.
+Full Disk Access remains a manual System Settings grant.
+The local unsigned app bundles the same daemon executable for UI and background use; grant inheritance remains unverified.
+Setup's service button changes the agent's executable path and disconnects active sessions during restart.
+
 Database readers open private copies only, including available WAL and SHM sidecars.
 They never connect SQLite to live Apple stores. Temporary copies can survive a crash.
 Do not use a shared or untrusted temporary directory configuration.

@@ -19,6 +19,15 @@ Apache-2.0 covers this repository; dependencies retain their own licenses.
 - `NotesReader`: folders, title/body search and gzip/protobuf body extraction.
 - `MessagesReader`: chats, thread, decoded-text search and a bounded attributedBody decoder.
 
+`AMCPOnboarding` adds a native SwiftUI form in an AppKit utility window. See `SETUP.md`.
+`amcp setup` prepares an unsigned local app with four companion binaries and Reminders usage metadata.
+The app's `amcpd` executable hosts the setup window, or runs headless when launchd passes `--daemon`.
+Domain choices persist through the existing policy API; permission actions stay disabled while choices are unsaved.
+Only an explicit Reminders button invokes EventKit consent. FDA settings, Finder reveal and a daemon-path copy guide manual access.
+Saving, checking access and starting the service never request consent. The MCP transport never opens setup.
+The setup window's service button migrates AMCP's agent to the bundled executable path.
+App-to-agent grant inheritance and upgrade retention remain unverified; the original TCC spike tested unbundled binaries.
+
 `amcp serve --stdio` connects to `amcpd.sock`; only ENOENT/ECONNREFUSED permit fallback.
 `--in-process` explicitly selects the original mode. Other socket failures stop the CLI.
 The socket uses mode 0600 inside a private directory. Both peers verify the same UID with `getpeereid`.
@@ -79,7 +88,8 @@ No live Reminders writes ran. Agent/helper integration tests use synthetic datab
 The TCC experiment has actual denied/preflight findings: see `TCC_SPIKE.md`.
 A production grant matrix, XPC bundles, independent permission identities, signing and Cask releases remain deferred.
 `packaging/homebrew` generates a concrete local source formula from a committed tarball; nothing is published.
-`ScriptActor`, Shortcuts, Notes writes, Messages sends, grant UI, audit-tail CLI and HTTP have no implementation.
+`ScriptActor`, Shortcuts, Notes writes, Messages sends, audit-tail CLI and HTTP have no implementation.
+Onboarding UI is implemented, but its real consent dialogs and interactive appearance/accessibility checks remain manual.
 LaunchAgent install/uninstall ran for verification. No permission grants, signing credentials or publishing ran.
 `live-smoke` prints only bounded row counts and status, through the daemon or explicit fallback mode.
 

@@ -57,17 +57,30 @@ A second agent lifecycle check used synthetic SQLite fixtures and disabled Remin
 It returned one folder and one chat through the daemon, then unloaded successfully.
 Counts represent returned rows, not whole-library totals.
 
+## Bundled onboarding added after this spike
+
+`amcp setup` now prepares a local unsigned `AMCP.app` and opens a native setup window.
+Its main executable is `amcpd`, with Reminders usage-description metadata in `Info.plist`.
+The setup window and agent use the same bundled executable path; launchd passes `--daemon` to suppress UI.
+The Reminders consent API runs only after a human clicks Request Access for an enabled, saved domain.
+FDA uses settings navigation, Finder reveal and an executable-path copy. It never attempts an automated grant.
+
+The app bundle and its daemon passed synthetic checks with Reminders disabled.
+No real dialog or granted-permission path ran. The observations above still describe the earlier unbundled topology.
+Do not infer that this app's UI grant reaches the agent or that helper permissions are independent.
+
 ## Manual steps still needed
 
-1. Run `.build/debug/amcp install-agent` after building from this checkout.
-2. Open System Settings → Privacy & Security → Full Disk Access. Add this checkout's `.build/debug/amcpd`, then enable it.
-3. Run `launchctl kickstart -k gui/$(id -u)/cz.schovi.amcp` to restart the agent after the grant.
-4. Open Privacy & Security → Reminders. If `amcpd` appears, enable it. If absent, stop: this build has no consent-request command.
-5. Run `scripts/live-smoke.sh`. It prints schema/access status and counts only; never titles, recipients, identifiers or bodies.
+1. Run `.build/debug/amcp setup` while viewing workhorse's desktop.
+2. Select only the domains you need, then click Save Selections.
+3. Click Request Access for Reminders, if selected. Approve or deny the native dialog yourself.
+4. For Notes or Messages, open Full Disk Access Settings and add the app shown by Show AMCP in Finder.
+5. Click Start or Restart Service, then Check Access. Run `scripts/live-smoke.sh` for counts and schema status only.
 
-Granting FDA to the observed responsible daemon does not prove a separate reader-helper permission boundary.
-Reminders onboarding still needs an interactive request with usage-description metadata from the intended responsible identity.
-Choose that bundle/onboarding arrangement before attempting a prompt. No automated grant or TCC database edit can replace it.
+If an app grant does not reach the daemon, use Copy Daemon Path to identify the exact executable and record new TCC attribution.
+This is a manual verification step, not an assertion that granting that path establishes helper isolation.
+No automated grant or TCC database edit can replace OS consent.
+See `SETUP.md` for usage and the remaining appearance, keyboard and accessibility checks.
 
 The original matrix below remains the release experiment, including clean-account comparisons, XPC, upgrades and macOS 14/15/26.
 Only this host's unsigned subprocess topology and denied/preflight paths have evidence so far.

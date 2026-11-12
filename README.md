@@ -6,9 +6,14 @@ Apache-2.0. The unsigned development build uses a LaunchAgent and domain-specifi
 ```sh
 swift build
 swift test
-.build/debug/amcp install-agent
+.build/debug/amcp setup
 .build/debug/amcp serve --stdio
 ```
+
+`amcp setup` opens a native window to select domains, save policy, request Reminders access and open privacy settings.
+Running `amcp` without arguments opens the same window. Every domain is optional.
+Use **Start or Restart Service** in setup so the daemon runs from the same app bundle.
+See [setup instructions](docs/SETUP.md), including preparation without opening a window.
 
 `serve --stdio` relays to the daemon's private Unix socket.
 If no daemon is available, it prints a notice to stderr and runs in process.
@@ -29,10 +34,11 @@ Messages decodes supported attributedBody text. Unsupported formats are reported
 ```
 
 Reminders write mode adds create, update and complete. Notes and Messages remain read-only.
-No delete, send, HTTP or permission-request command exists.
-This build checks existing access and never prompts for TCC grants.
+No delete, send or HTTP tool exists.
+Only the setup window's explicit Reminders button requests consent. MCP tools and diagnostics never prompt.
+Full Disk Access still requires your action in System Settings.
 The [executed TCC spike](docs/TCC_SPIKE.md) found daemon responsibility for helper access, without independent helper permission identities.
-All live domain probes on workhorse required permissions; live data usability remains blocked pending manual onboarding.
+Earlier live domain probes on workhorse required permissions. The new bundled consent flow still needs a manual grant-and-read check.
 
 Policy and redacted `audit.jsonl` live in `~/Library/Application Support/amcp`.
 Malformed policy fails closed. Policy changes apply to listing and subsequent calls without restart.

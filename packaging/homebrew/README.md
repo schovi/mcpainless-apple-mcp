@@ -28,7 +28,10 @@ Restore developer mode afterward only if it was previously off.
 
 The formula installs `amcp`, `amcpd`, `amcp-reader-helper` and `amcp-reminders-helper` beside each other.
 It does not register the agent, request permissions, invoke signing tools or publish anything.
-Run `amcp install-agent` separately when you want the background service.
+Run `amcp setup` to choose domains and start the bundled background service.
+`amcp setup --prepare` creates the local app without opening its window or requesting permissions.
+The formula test exercises preparation with a temporary data directory.
+The app contains copied executables and remains after a Homebrew uninstall; quit setup before refreshing it after an upgrade.
 Use `amcp uninstall-agent` before removing the package if you registered it.
 
 ```sh
