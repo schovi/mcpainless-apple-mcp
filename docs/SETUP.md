@@ -54,7 +54,8 @@ The app includes `NSRemindersFullAccessUsageDescription` and uses `amcpd` as its
 The same bundled executable runs the setup window and the LaunchAgent, in separate processes.
 The app opens setup by default; the agent passes `--daemon` to keep its process headless.
 The setup button replaces AMCP's existing agent configuration with this bundled daemon path.
-Restarting disconnects active MCP sessions.
+Restarting disconnects active MCP sessions. A failed update attempts to restore the previous service.
+If replacement fails, the error points to a private `agent-previous.plist` backup for recovery.
 
 Nothing signs or notarizes the bundle. Its permissions are not guaranteed to survive a rebuild or upgrade.
 The prior TCC spike covers the earlier unbundled executable topology, not a successful grant to this app.

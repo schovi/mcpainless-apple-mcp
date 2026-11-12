@@ -66,13 +66,14 @@ public struct DataPaths: Sendable {
     public let root: URL
     public let messages: URL
     public let notes: URL
+    public let socket: URL
     public init(root: URL? = nil, messages: URL? = nil, notes: URL? = nil, environment: [String: String] = ProcessInfo.processInfo.environment) {
         let home = FileManager.default.homeDirectoryForCurrentUser
         self.root = root ?? environment["AMCP_DATA_DIR"].map { URL(fileURLWithPath: $0) } ?? home.appendingPathComponent("Library/Application Support/amcp")
         self.messages = messages ?? environment["AMCP_MESSAGES_DB"].map { URL(fileURLWithPath: $0) } ?? home.appendingPathComponent("Library/Messages/chat.db")
         self.notes = notes ?? environment["AMCP_NOTES_DB"].map { URL(fileURLWithPath: $0) } ?? home.appendingPathComponent("Library/Group Containers/group.com.apple.notes/NoteStore.sqlite")
+        self.socket = environment["AMCP_SOCKET_PATH"].map { URL(fileURLWithPath: $0) } ?? self.root.appendingPathComponent("amcpd.sock")
     }
-    public var socket: URL { ProcessInfo.processInfo.environment["AMCP_SOCKET_PATH"].map { URL(fileURLWithPath: $0) } ?? root.appendingPathComponent("amcpd.sock") }
     public var policy: URL { root.appendingPathComponent("policy.json") }
     public var audit: URL { root.appendingPathComponent("audit.jsonl") }
 }

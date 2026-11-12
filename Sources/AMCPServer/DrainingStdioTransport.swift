@@ -4,15 +4,20 @@ import MCP
 // The SDK dispatches requests in child tasks. Keep its input stream open until their replies reach stdout.
 actor DrainingStdioTransport: Transport {
     nonisolated let logger = StdioTransport().logger
-    private let base: StdioTransport
+    private let base: any Transport
     private let stream: AsyncThrowingStream<Data, any Error>
     private let continuation: AsyncThrowingStream<Data, any Error>.Continuation
     private var pendingResponses = 0
     private var inputEnded = false
     private var reader: Task<Void, Never>?
+    private var latestSend: Task<Void, any Error>?
+    private var sendGeneration = 0
 
     init(input: Int32 = 0, output: Int32 = 1) {
-        base = StdioTransport(input: .init(rawValue: input), output: .init(rawValue: output))
+        self.init(base: StdioTransport(input: .init(rawValue: input), output: .init(rawValue: output)))
+    }
+    init(base: any Transport) {
+        self.base = base
         (stream, continuation) = AsyncThrowingStream.makeStream()
     }
     func connect() async throws {
@@ -21,7 +26,8 @@ actor DrainingStdioTransport: Transport {
             do {
                 for try await data in await base.receive() {
                     if let object = try? JSONSerialization.jsonObject(with: data), object is [Any] {
-                        try await base.send(Data(#"{"jsonrpc":"2.0","id":null,"error":{"code":-32600,"message":"MCP stdio does not accept batches"}}"#.utf8))
+                        pendingResponses += 1
+                        try await send(Data(#"{"jsonrpc":"2.0","id":null,"error":{"code":-32600,"message":"MCP stdio does not accept batches"}}"#.utf8))
                         continue
                     }
                     pendingResponses += Self.responseCount(data)
@@ -33,7 +39,18 @@ actor DrainingStdioTransport: Transport {
         }
     }
     func send(_ data: Data) async throws {
-        try await base.send(data)
+        let previous = latestSend
+        let base = self.base
+        // Actor methods can overlap at await; queue whole frames to prevent partial-write interleaving.
+        let task = Task {
+            if let previous { try await previous.value }
+            try await base.send(data)
+        }
+        latestSend = task
+        sendGeneration += 1
+        let generation = sendGeneration
+        defer { if sendGeneration == generation { latestSend = nil } }
+        try await task.value
         if let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
            object["method"] == nil, object["id"] != nil {
             pendingResponses = max(0, pendingResponses - 1)

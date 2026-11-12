@@ -43,6 +43,48 @@ public enum AgentInstallation {
             throw error
         }
     }
+    public static func replace(executable: URL, paths: DataPaths) throws {
+        let previous: Data?
+        if FileManager.default.fileExists(atPath: plist.path) {
+            let data = try Data(contentsOf: plist)
+            let properties = try PropertyListSerialization.propertyList(from: data, format: nil) as? [String: Any]
+            guard properties?["Label"] as? String == label else { throw AMCPError.denied("Agent plist has unexpected identity") }
+            previous = data
+        } else { previous = nil }
+        let backup = paths.root.appendingPathComponent("agent-previous.plist")
+        if let previous {
+            try privateDirectory(paths.root)
+            try previous.write(to: backup, options: .atomic)
+            try FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: backup.path)
+        }
+        do {
+            try replaceWithRollback(previous: previous, stop: uninstall, start: {
+                try install(executable: executable, paths: paths)
+            }, restore: { data in
+                try data.write(to: plist, options: .atomic)
+                try FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: plist.path)
+                try launchctl(["bootstrap", "gui/\(geteuid())", plist.path])
+            })
+            if previous != nil { try? FileManager.default.removeItem(at: backup) }
+        } catch {
+            if previous != nil {
+                throw AMCPError.unavailable("\(error.localizedDescription). Previous configuration backup: \(backup.path)")
+            }
+            throw error
+        }
+    }
+    static func replaceWithRollback(previous: Data?, stop: () throws -> Void, start: () throws -> Void, restore: (Data) throws -> Void) throws {
+        if previous != nil { try stop() }
+        do { try start() }
+        catch {
+            let startError = error
+            if let previous {
+                do { try restore(previous) }
+                catch { throw AMCPError.unavailable("Agent replacement failed and the previous service could not restart") }
+            }
+            throw startError
+        }
+    }
     public static func uninstall() throws {
         guard FileManager.default.fileExists(atPath: plist.path) else { throw AMCPError.unavailable("No amcp agent plist installed") }
         let object = try PropertyListSerialization.propertyList(from: Data(contentsOf: plist), format: nil) as? [String: Any]

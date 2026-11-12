@@ -57,8 +57,7 @@ public final class SetupModel: ObservableObject {
             return try await store.requestFullAccessToReminders()
         }
         self.startBackgroundService = startBackgroundService ?? {
-            if FileManager.default.fileExists(atPath: AgentInstallation.plist.path) { try AgentInstallation.uninstall() }
-            try AgentInstallation.install(executable: directory.appendingPathComponent("amcpd"), paths: paths)
+            try AgentInstallation.replace(executable: directory.appendingPathComponent("amcpd"), paths: paths)
         }
     }
     public var hasUnsavedChanges: Bool {
