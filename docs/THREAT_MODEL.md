@@ -8,8 +8,11 @@
 | Prompt injection in Apple content | Untrusted-content marker and MCP instructions | The client must enforce its own trust boundary |
 | Reminders write without opt-in | Default read policy, explicit domain write mode | Write mode permits changes without per-call confirmation |
 
-The process has the union of its host's available permissions; module separation does not enforce least privilege.
-The daemon and helper split remains a release requirement, subject to the TCC experiment.
+The observed TCC responsibility follows the launcher, even with domain-specific subprocess helpers.
+The daemon therefore retains responsibility for helper access. Separate processes do not prove separate grants.
+Signed XPC bundle identities and a granted-permission matrix remain release requirements.
+The private Unix socket checks peer UID in both directions. It trusts callers running as the same user.
+The in-process fallback uses the CLI host's permission context and prints a fallback notice to stderr.
 
 Database snapshots reduce direct access risk but copy private content into temporary storage.
 Normal cleanup removes copies; crashes and filesystem snapshots can retain data.

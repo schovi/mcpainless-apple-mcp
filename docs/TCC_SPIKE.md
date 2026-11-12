@@ -1,4 +1,76 @@
-# TCC attribution experiment, not yet run
+# TCC attribution experiment, partial execution on workhorse
+
+
+## Observed on 2026-11-12
+
+Host: workhorse, macOS 27.0.1 (26A434), arm64, UID 502, launched through T3 Code.
+The user authorized this machine's read-only probes, replacing the disposable-account setup for this run.
+No permission dialog, TCC reset, permission grant, reboot or live data modification ran.
+No signing identity or credentials were used.
+
+The CLI, direct subprocess helpers and a real GUI-session LaunchAgent all ran.
+The LaunchAgent label was `cz.schovi.amcp`; its observed PID was 37215.
+`launchctl print gui/502/cz.schovi.amcp` reported `state = running`, with one launch and no previous exit.
+The agent was unloaded after verification. Its plist was removed.
+
+| Route | Observed Reminders attribution | Live read result |
+|---|---|---|
+| T3 → CLI | responsible `com.t3tools.t3code`, accessing `amcp` | EventKit: missing permission; database copies inaccessible |
+| T3 → CLI → helper | responsible `com.t3tools.t3code`, accessing `amcp-reminders-helper` | EventKit: missing permission; database copies inaccessible |
+| launchd → amcpd → Reminders helper | responsible `amcpd`, accessing `amcp-reminders-helper` | EventKit: missing permission |
+| launchd → amcpd → reader helper | FDA responsible/subject `amcpd`, accessing `amcp-reader-helper` | FDA authorization denied; database copies inaccessible |
+
+The CLI's read-only OS open checks returned errno 1 (`Operation not permitted`) for both database paths.
+Metadata was accessible. No source bytes were read by those open checks, and SQLite never opened either live database.
+No separate FDA attribution record was isolated for the direct CLI/helper route; do not infer an independent reader grant from it.
+
+Evidence came from readable unified logs, filtered to the TCC subsystem and correlated by request ID.
+These excerpts omit request IDs and replace the worktree prefix. They contain authorization metadata only:
+
+```text
+08:36:44.903626 responsible=com.t3tools.t3code accessing=amcp-reminders-helper requesting=com.apple.calaccessd
+08:37:26.391044 responsible=amcpd accessing=amcp-reminders-helper requesting=com.apple.calaccessd
+08:37:26.467208 responsible=amcpd accessing=amcp-reader-helper requesting=com.apple.sandboxd
+AUTHREQ_CTX: function=TCCAccessRequest, service=kTCCServiceReminders, preflight=yes
+AUTHREQ_SUBJECT: subject=<worktree>/.build/out/Products/Debug/amcpd
+AUTHREQ_RESULT: authValue=1, authReason=0, authVersion=1
+AUTHREQ_CTX: function=TCCAccessRequest, service=kTCCServiceSystemPolicyAllFiles, preflight=no
+AUTHREQ_SUBJECT: subject=<worktree>/.build/out/Products/Debug/amcpd
+AUTHREQ_RESULT: authValue=0, authReason=5, authVersion=1
+```
+
+EventKit's public authorization API reported missing permission. The FDA denial agrees with the OS open failure.
+A preflight reports authorization without showing the Reminders consent dialog.
+The implementation never called `requestFullAccessToReminders` during these probes.
+
+## Choice from these findings
+
+Use a user LaunchAgent, a mode-0600 Unix socket, same-UID peer checks and supervised subprocess helpers for this unsigned build.
+`amcp serve --stdio` relays to the agent and falls back to in-process execution only when the socket is absent or refused.
+The reader helper imports no EventKit backend; the Reminders helper imports no Notes or Messages reader.
+Both helpers recheck policy and reject other domains.
+This narrows executable responsibilities, but does not establish separate TCC subjects.
+The observed daemon remains responsible for its children. Do not advertise permission isolation.
+XPC bundles and independent signed identities remain deferred because this run forbids signing and cannot validate their grants.
+
+A second agent lifecycle check used synthetic SQLite fixtures and disabled Reminders.
+It returned one folder and one chat through the daemon, then unloaded successfully.
+Counts represent returned rows, not whole-library totals.
+
+## Manual steps still needed
+
+1. Run `.build/debug/amcp install-agent` after building from this checkout.
+2. Open System Settings → Privacy & Security → Full Disk Access. Add this checkout's `.build/debug/amcpd`, then enable it.
+3. Run `launchctl kickstart -k gui/$(id -u)/cz.schovi.amcp` to restart the agent after the grant.
+4. Open Privacy & Security → Reminders. If `amcpd` appears, enable it. If absent, stop: this build has no consent-request command.
+5. Run `scripts/live-smoke.sh`. It prints schema/access status and counts only; never titles, recipients, identifiers or bodies.
+
+Granting FDA to the observed responsible daemon does not prove a separate reader-helper permission boundary.
+Reminders onboarding still needs an interactive request with usage-description metadata from the intended responsible identity.
+Choose that bundle/onboarding arrangement before attempting a prompt. No automated grant or TCC database edit can replace it.
+
+The original matrix below remains the release experiment, including clean-account comparisons, XPC, upgrades and macOS 14/15/26.
+Only this host's unsigned subprocess topology and denied/preflight paths have evidence so far.
 
 ## Question
 

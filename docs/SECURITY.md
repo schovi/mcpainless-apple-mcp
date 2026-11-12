@@ -1,7 +1,11 @@
 # Security boundaries
 
-This development build runs all backends in one process. It does not isolate TCC permissions between modules.
-The MCP client can read any enabled domain that the process can access.
+The default path relays stdio to a user daemon, which launches domain-specific subprocess helpers.
+Both Unix socket peers verify the same UID. The socket uses mode 0600 inside a private directory.
+The reader helper has no EventKit backend; the Reminders helper has no Notes or Messages reader.
+Helpers validate domain ownership and reload policy. The in-process fallback retains the original module boundaries.
+The TCC spike attributed agent-launched helper access to amcpd. This build does not establish separate helper TCC grants.
+The MCP client can read any enabled domain that the responsible process can access.
 
 Policy defaults to read for Reminders, Notes and Messages. Off disables listing and dispatch.
 Write enables only Reminders create, update and complete. No delete or send tool exists.
@@ -15,7 +19,7 @@ Audit records contain known tool names, backend, timestamp, redacted arguments a
 They contain no content, recipients, identifiers or raw errors. The owning user can alter the log.
 Local files use restrictive permissions, but this build does not encrypt them.
 
-The stdio service opens no network listener and performs no network requests.
+The daemon opens only a Unix socket. The service performs no network requests.
 SwiftPM fetches dependencies during builds. The MCP client controls what happens to returned data.
 Apple content is untrusted input, marked in tool responses and server instructions.
 
