@@ -64,7 +64,7 @@ import NotesReader
     #expect(note.contains("\"lossy\":true"))
     #expect(throws: AMCPError.self) { try reader.call("notes_get", arguments: ["id": .string("3")]) }
     #expect(throws: AMCPError.self) { try reader.call("notes_get", arguments: ["id": .string("4")]) }
-    #expect(try reader.call("notes_search", arguments: ["query": .string("Milk")]).encoded().contains("\"notes\":[]"))
+    #expect(try reader.call("notes_search", arguments: ["query": .string("Milk")]).encoded().contains("Shopping"))
 }
 
 @Test func unknownSchemasFailClosed() {

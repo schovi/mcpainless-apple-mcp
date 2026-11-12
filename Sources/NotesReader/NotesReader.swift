@@ -43,12 +43,56 @@ public struct NotesReader: Sendable {
         var parameters: [SQLValue] = []
         var predicate = "n.ZTITLE1 IS NOT NULL AND COALESCE(n.ZMARKEDFORDELETION, 0) = 0"
         if let folder = arguments["folder_id"]?.string { predicate += " AND n.ZFOLDER = ?"; parameters.append(.text(folder)) }
-        if let query = arguments["query"]?.string { predicate += " AND instr(lower(n.ZTITLE1), lower(?)) > 0"; parameters.append(.text(query)) }
-        parameters.append(.integer(Int64(try arguments.limit())))
-        let rows = try database.query("""
-            SELECT CAST(n.Z_PK AS TEXT) AS id, n.ZTITLE1 AS title, CAST(n.ZFOLDER AS TEXT) AS folder_id
-            FROM ZICCLOUDSYNCINGOBJECT n WHERE \(predicate) ORDER BY n.Z_PK DESC LIMIT ?
-            """, parameters)
-        return .object(["notes": .array(rows.map { .object($0.mapValues(\.json)) }), "search_scope": .string("title")])
+        let query = arguments["query"]?.string
+        let limit = try arguments.limit()
+        let bodyExpression = query == nil ? "NULL" : "CASE WHEN COALESCE(n.ZISPASSWORDPROTECTED, 0) = 0 THEN d.ZDATA ELSE NULL END"
+        var notes: [JSON] = []
+        var beforeIdentifier: SQLValue?
+        var lockedBodies = 0
+        var missingBodies = 0
+        var unsupportedBodies = 0
+        var scanComplete = false
+        while notes.count < limit {
+            let pagePredicate = predicate + (beforeIdentifier == nil ? "" : " AND n.Z_PK < ?")
+            let rows = try database.query("""
+                SELECT n.Z_PK AS row_id, CAST(n.Z_PK AS TEXT) AS id, n.ZTITLE1 AS title,
+                       CAST(n.ZFOLDER AS TEXT) AS folder_id, n.ZISPASSWORDPROTECTED AS locked,
+                       \(bodyExpression) AS body
+                FROM ZICCLOUDSYNCINGOBJECT n LEFT JOIN ZICNOTEDATA d ON d.ZNOTE = n.Z_PK
+                WHERE \(pagePredicate) ORDER BY n.Z_PK DESC LIMIT 200
+                """, parameters + (beforeIdentifier.map { [$0] } ?? []))
+            if rows.isEmpty { scanComplete = true; break }
+            for row in rows {
+                beforeIdentifier = row["row_id"]
+                var matches = query.map { row["title"]?.string?.localizedCaseInsensitiveContains($0) ?? false } ?? true
+                if let query {
+                    switch row["locked"] {
+                    case .integer(0), .null:
+                        if let body = row["body"]?.data {
+                            do { matches = try NoteDecoder.decode(body).localizedCaseInsensitiveContains(query) || matches }
+                            catch { unsupportedBodies += 1 }
+                        } else { missingBodies += 1 }
+                    default: lockedBodies += 1
+                    }
+                }
+                if matches {
+                    let metadata = row.filter { ["id", "title", "folder_id"].contains($0.key) }.mapValues(\.json)
+                    notes.append(.object(metadata))
+                    if notes.count == limit { break }
+                }
+            }
+            if notes.count < limit && rows.count < 200 { scanComplete = true; break }
+        }
+        return .object([
+            "notes": .array(notes),
+            "search_scope": .string(query == nil ? "all notes" : "title and decoded body"),
+            "scan_complete": .bool(scanComplete),
+            "body_search_incomplete": .bool(lockedBodies + missingBodies + unsupportedBodies > 0),
+            "unsearched_bodies": .object([
+                "locked": .number(Double(lockedBodies)),
+                "missing": .number(Double(missingBodies)),
+                "unsupported": .number(Double(unsupportedBodies)),
+            ]),
+        ])
     }
 }
