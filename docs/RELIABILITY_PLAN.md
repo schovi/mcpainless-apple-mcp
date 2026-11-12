@@ -1,6 +1,6 @@
 # AMCP reliability plan
 
-Status: proposed 2026-11-12. Extends `PLAN.md`. Priority: reads first, writes second, setup UX in parallel.
+Status: decisions accepted 2026-11-12. Phase 0 and phase 8 are done. Extends `PLAN.md`. Priority: reads first, writes second, setup UX in parallel.
 
 ## Target
 
@@ -81,7 +81,7 @@ Setup:
 
 ## Decisions
 
-Each decision states the choice, the rejected option, and the reason. Decisions 2, 3 and 6 need your confirmation before the phase that depends on them.
+Each decision states the choice, the rejected option, and the reason. All eight are accepted.
 
 | # | Decision | Rejected | Reason |
 |---|---|---|---|
@@ -203,12 +203,14 @@ Principles: no Save button, no manual restart, no step order to remember, plain 
 4. `notes_append(id, markdown)`: refuse when the note has attachments, checklists or tables, because `set body` destroys them. Return a typed error that says why.
 5. Policy: `notes: write`. Off by default.
 
-### Phase 8. Messages send (decision 6)
+### Phase 8. Messages send (done, see `DESIGN.md`)
 
-1. `messages_send(chat_id | to, text)`. Policy `messages: write`, off by default, optional recipient allowlist, rate limit.
-2. The app bundle shows a native confirmation with recipient and full text. The model cannot bypass it.
-3. Send through the actor helper. Read the chat GUID from the database. Never build it.
-4. Poll a snapshot up to 8 s for the outgoing row. Return `sent`, `failed` or `outcome_unknown`. Never retry.
+1. `messages_send(chat_id | to, text, service?)`. Policy `messages: write`, off by default.
+2. `amcpd --confirm-send` shows a native confirmation with recipient and full text. The model cannot answer it.
+3. The daemon runs `/usr/bin/osascript` with a fixed template. No separate actor helper: osascript is the process that sends events, and it reads no database.
+4. The reader polls a snapshot up to 8 s for the outgoing row. Status is `delivered`, `sent`, `pending`, `failed` or `outcome_unknown`. Never retried.
+5. Left out: recipient allowlist and rate limit. The dialog covers both. Add them when a real case shows up.
+6. Open: one live send on each Mac, by you, to confirm the Automation prompt and the group path.
 
 ## Verification track
 

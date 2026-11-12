@@ -21,4 +21,10 @@ The reader rejects source metadata changes during copying and invalid copies, bu
 
 The JSONL log supports inspection, not tamper evidence. The same user can edit policy, audit and binaries.
 A successful EventKit save and its outcome log are not one transaction.
-No HTTP endpoint, message sender or script actor exists in this build.
+No HTTP endpoint exists in this build.
+
+| Threat | Current control | Remaining risk |
+|---|---|---|
+| Client sends a message the person did not intend | Send is off by default; every message needs a click in a native dialog with recipient and full text | A person who clicks Send without reading. Any process of the same user can script Messages itself |
+| Injected text becomes script source | Fixed AppleScript template, arguments only, script read from stdin | None known |
+| False success or duplicate send | Status comes from the recorded outgoing row; an unknown outcome is never retried | A message that Messages records later than 8 seconds reports `outcome_unknown` |

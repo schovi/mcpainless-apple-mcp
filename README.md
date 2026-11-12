@@ -44,8 +44,9 @@ Messages decodes supported attributedBody text. Unsupported formats are reported
 .build/debug/amcp config reminders write
 ```
 
-Reminders write mode adds create, update and complete. Notes and Messages remain read-only.
-No delete, send or HTTP tool exists.
+Reminders write mode adds create, update and complete. Notes remains read-only.
+Messages write mode adds `messages_send`. A dialog on the Mac shows the recipient and text, and nothing leaves until you click Send.
+No delete or HTTP tool exists. `make reinstall` signs with your Developer ID; see [signing](docs/SIGNING.md).
 Only the setup window's explicit Reminders button requests consent. MCP tools and diagnostics never prompt.
 Full Disk Access still requires your action in System Settings.
 The [executed TCC spike](docs/TCC_SPIKE.md) found daemon responsibility for helper access, without independent helper permission identities.

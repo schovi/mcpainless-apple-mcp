@@ -8,12 +8,13 @@ import AMCPIPC
 import AMCPServer
 
 public enum PrivacyPane: Sendable {
-    case reminders, contacts, fullDiskAccess
+    case reminders, contacts, fullDiskAccess, automation
     public var url: URL {
         let anchor = switch self {
         case .reminders: "Privacy_Reminders"
         case .contacts: "Privacy_Contacts"
         case .fullDiskAccess: "Privacy_AllFiles"
+        case .automation: "Privacy_Automation"
         }
         return URL(string: "x-apple.systempreferences:com.apple.preference.security?\(anchor)")!
     }
@@ -33,6 +34,7 @@ public final class SetupModel: ObservableObject {
     private let checkStatus: @Sendable () async throws -> JSON
     private let requestRemindersAccess: @MainActor () async throws -> Bool
     private let requestContactsAccess: @MainActor () async throws -> Bool
+    private let requestMessagesControl: @Sendable () throws -> Bool
     private let startBackgroundService: @Sendable () async throws -> Void
 
     public init(
@@ -41,6 +43,7 @@ public final class SetupModel: ObservableObject {
         checkStatus: (@Sendable () async throws -> JSON)? = nil,
         requestRemindersAccess: (@MainActor () async throws -> Bool)? = nil,
         requestContactsAccess: (@MainActor () async throws -> Bool)? = nil,
+        requestMessagesControl: (@Sendable () throws -> Bool)? = nil,
         startBackgroundService: (@Sendable () async throws -> Void)? = nil
     ) throws {
         self.paths = paths
@@ -70,6 +73,7 @@ public final class SetupModel: ObservableObject {
             }
             return try await CNContactStore().requestAccess(for: .contacts)
         }
+        self.requestMessagesControl = requestMessagesControl ?? { try MessageSender.requestAutomation() }
         self.startBackgroundService = startBackgroundService ?? {
             try AgentInstallation.replace(executable: directory.appendingPathComponent("amcpd"), paths: paths)
         }
@@ -80,6 +84,7 @@ public final class SetupModel: ObservableObject {
     public var needsFullDiskAccess: Bool { selection.notes != .off || selection.messages != .off }
     public var canRequestReminders: Bool { !busy && !hasUnsavedChanges && savedPolicy.reminders != .off }
     public var canRequestContacts: Bool { !busy && !hasUnsavedChanges && savedPolicy.contacts != .off }
+    public var canRequestMessagesControl: Bool { !busy && !hasUnsavedChanges && savedPolicy.messages == .write }
     public var canOpenFullDiskAccess: Bool { !busy && !hasUnsavedChanges && needsFullDiskAccess }
 
     public func setExposed(_ domain: Domain, _ exposed: Bool) {
@@ -142,6 +147,18 @@ public final class SetupModel: ObservableObject {
             try await refreshStatuses()
         } catch { self.error = error.localizedDescription }
     }
+    /// Triggers the macOS prompt that lets AMCP control Messages. It sends no message.
+    public func requestMessagesAccess() async {
+        guard canRequestMessagesControl else { return }
+        busy = true
+        defer { busy = false }
+        do {
+            guard try Policy.load(from: paths.policy).messages == .write else { throw AMCPError.denied("Sending messages is disabled in policy") }
+            let request = requestMessagesControl
+            let granted = try await Task.detached { try request() }.value
+            message = granted ? "AMCP can control Messages. Every message still needs your confirmation." : "Control of Messages was not allowed. You can change it in Automation Settings."
+        } catch { self.error = error.localizedDescription }
+    }
     public func startService() async {
         guard !busy, !hasUnsavedChanges else { return }
         busy = true
@@ -157,6 +174,7 @@ public final class SetupModel: ObservableObject {
         let allowed = switch pane {
         case .reminders: canRequestReminders
         case .contacts: canRequestContacts
+        case .automation: canRequestMessagesControl
         case .fullDiskAccess: canOpenFullDiskAccess
         }
         guard allowed else { return }

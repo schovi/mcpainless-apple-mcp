@@ -46,7 +46,7 @@ The plist template is under `packaging/launchd`. No SMAppService registration or
 `amcp doctor --mcp-config claude` prints client configuration.
 `amcp config` reads policy; `amcp config <domain> <mode>` persists changes.
 Modes are `off`, `read` and `write`; each domain defaults to `read`.
-Only Reminders implements writes. Messages and Notes remain read-only under every mode.
+Reminders and Messages implement writes. Notes remains read-only under every mode.
 Policy reloads for listing and dispatch. Disabled tools disappear and direct calls fail.
 Unsupported SQLite schemas hide that domain's tools. Missing access remains discoverable through errors and doctor.
 
@@ -88,7 +88,21 @@ No live Reminders writes ran. Agent/helper integration tests use synthetic datab
 The TCC experiment has actual denied/preflight findings: see `TCC_SPIKE.md`.
 A production grant matrix, XPC bundles, independent permission identities, signing and Cask releases remain deferred.
 `packaging/homebrew` generates a concrete local source formula from a committed tarball; nothing is published.
-`ScriptActor`, Shortcuts, Notes writes, Messages sends, audit-tail CLI and HTTP have no implementation.
+`ScriptActor`, Shortcuts, Notes writes, audit-tail CLI and HTTP have no implementation.
+
+## Messages send
+
+`messages_send` exists only with `messages: write` and a running daemon. In-process mode has no confirmation dialog and lists no send tool.
+The reader helper resolves the target from a private copy and records the highest message row id.
+A one-person chat is addressed by its handle. On macOS 26 a send to such a chat id can report success and deliver nothing.
+The daemon then runs the bundled `amcpd --confirm-send`, which shows recipient, service and full text.
+After a click on Send the daemon runs `/usr/bin/osascript` with the fixed template in `MessageSender.script`.
+The reader then looks for a new outgoing row with the same text for that chat or handle, for up to 8 seconds.
+Status is `delivered`, `sent`, `pending` or `failed` from that row. No row gives `outcome_unknown`.
+A row without a conversation is reported as `failed`. A script error with no row is an error that says nothing was sent.
+No recipient allowlist or rate limit exists; the dialog is the control. Attachments are not supported.
+Tests replace the dialog and the script. No real message, live dialog answer or Automation grant ran during implementation.
+The template compiles against the Messages dictionary of macOS 27.0.1. Its behavior on macOS 14, 15 and 26, and group sends by chat id, are unverified.
 Onboarding UI is implemented, but its real consent dialogs and interactive appearance/accessibility checks remain manual.
 LaunchAgent install/uninstall ran for verification. No permission grants, signing credentials or publishing ran.
 `live-smoke` prints only bounded row counts and status, through the daemon or explicit fallback mode.

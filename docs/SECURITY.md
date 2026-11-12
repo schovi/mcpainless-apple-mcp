@@ -11,7 +11,11 @@ The MCP client can read any enabled domain that the responsible process can acce
 
 Policy defaults to read for Reminders, Notes, Messages and Contacts. Off disables listing and dispatch.
 Contacts has no write mode. `contacts_search` returns names, phone numbers and emails to the client.
-Write enables only Reminders create, update and complete. No delete or send tool exists.
+Write enables Reminders create, update and complete, and Messages send. No delete tool exists.
+Every send needs a click on Send in a native dialog that shows the recipient and the full text. The MCP client cannot answer that dialog.
+Return does not confirm, an unanswered dialog expires after 45 seconds, and both count as declined.
+The send script is a fixed template; recipient and text arrive as arguments, never as script source.
+AMCP reports a send from the outgoing row that Messages records, and never repeats a send whose outcome is unknown.
 Reminders writes persist through EventKit without a confirmation dialog after explicit write enablement.
 
 The setup window persists policy and exposes explicit permission actions for selected domains.

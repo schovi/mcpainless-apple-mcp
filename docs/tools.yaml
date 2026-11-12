@@ -77,6 +77,32 @@ tools:
       required:
         - "query"
       type: "object"
+  messages_send:
+    annotations:
+      openWorldHint: true
+      readOnlyHint: false
+    description: "Send a text message from the user's Messages account. The person at the Mac sees the recipient and the full text in a dialog and must click Send, so allow up to a minute. Returns status delivered, sent, pending, failed or outcome_unknown. Never repeat a send after outcome_unknown or after the person declined."
+    inputSchema:
+      additionalProperties: false
+      properties:
+        chat_id:
+          description: "Existing conversation: the id from messages_chats. Use this or to, never both."
+          type: "string"
+        service:
+          description: "Only with to, or to override a one-person chat. Default iMessage."
+          enum:
+            - "iMessage"
+            - "SMS"
+          type: "string"
+        text:
+          description: "Message text, sent exactly as given."
+          type: "string"
+        to:
+          description: "New conversation: a phone number in international format (+420777000111) or an email address."
+          type: "string"
+      required:
+        - "text"
+      type: "object"
   messages_thread:
     annotations:
       openWorldHint: false

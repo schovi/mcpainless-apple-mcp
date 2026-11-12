@@ -5,6 +5,7 @@ public enum SetupBundle {
     public static let identifier = "cz.schovi.amcp"
     public static let executables = ["amcp", "amcpd", "amcp-reader-helper", "amcp-reminders-helper", "amcp-contacts-helper"]
     public static let remindersUsage = "AMCP needs access to expose your reminders locally. Changes require enabling Reminders writes in AMCP."
+    public static let messagesUsage = "AMCP sends a message through Messages only after you confirm it in a dialog."
     public static let contactsUsage = "AMCP reads your contacts locally to show names for message senders and to search contacts. It never changes contacts."
 
     public static func prepare(sourceDirectory: URL, paths: DataPaths) throws -> URL {
@@ -25,6 +26,7 @@ public enum SetupBundle {
             let current = Bundle(url: destination)
             if current?.object(forInfoDictionaryKey: "NSRemindersFullAccessUsageDescription") as? String == remindersUsage
                 && current?.object(forInfoDictionaryKey: "NSContactsUsageDescription") as? String == contactsUsage
+                && current?.object(forInfoDictionaryKey: "NSAppleEventsUsageDescription") as? String == messagesUsage
                 && executables.allSatisfy({ name in
                 manager.contentsEqual(atPath: sourceDirectory.appendingPathComponent(name).path, andPath: currentDirectory.appendingPathComponent(name).path)
             }) { return destination }
@@ -46,6 +48,7 @@ public enum SetupBundle {
             "NSPrincipalClass": "NSApplication", "NSHighResolutionCapable": true,
             "NSRemindersFullAccessUsageDescription": remindersUsage,
             "NSContactsUsageDescription": contactsUsage,
+            "NSAppleEventsUsageDescription": messagesUsage,
         ]
         let data = try PropertyListSerialization.data(fromPropertyList: info, format: .xml, options: 0)
         try data.write(to: staging.appendingPathComponent("Contents/Info.plist"))

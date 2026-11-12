@@ -23,7 +23,13 @@ struct SetupView: View {
                     .disabled(model.selection.reminders == .off)
                     .help("Enables create, update and complete tools")
                     exposureRow(.notes, title: "Notes", detail: "Read only. Uses a temporary database copy.")
-                    exposureRow(.messages, title: "Messages", detail: "Read only. Never sends messages.")
+                    exposureRow(.messages, title: "Messages", detail: "Reads chats. Sending stays off unless you enable it below.")
+                    Toggle("Allow sending messages", isOn: Binding(
+                        get: { model.selection.messages == .write },
+                        set: { model.selection.messages = $0 ? .write : .read }
+                    ))
+                    .disabled(model.selection.messages == .off)
+                    .help("AMCP shows every message in a dialog. Nothing is sent until you click Send.")
                     exposureRow(.contacts, title: "Contacts", detail: "Read only. Names message senders and finds chats and contacts by name.")
                 }
                 Section("macOS access") {
@@ -63,6 +69,20 @@ struct SetupView: View {
                     } else {
                         Label("Contacts access is not needed for your selections.", systemImage: "checkmark.circle")
                             .foregroundStyle(.secondary)
+                    }
+                    if model.selection.messages == .write {
+                        HStack {
+                            VStack(alignment: .leading, spacing: 4) {
+                                Text("Sending messages")
+                                Text("macOS asks once to let AMCP control Messages. AMCP still asks you before every message.")
+                                    .font(.callout).foregroundStyle(.secondary)
+                            }
+                            Spacer()
+                            Button("Request Access…") { Task { await model.requestMessagesAccess() } }
+                                .disabled(!model.canRequestMessagesControl)
+                        }
+                        Button("Open Automation Settings…") { model.openSettings(.automation) }
+                            .disabled(!model.canRequestMessagesControl)
                     }
                     if model.needsFullDiskAccess {
                         VStack(alignment: .leading, spacing: 10) {

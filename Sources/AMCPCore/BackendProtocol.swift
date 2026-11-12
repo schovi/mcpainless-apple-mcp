@@ -9,10 +9,20 @@ public struct BackendRequest: Codable, Sendable {
     public let exportContacts: Bool
     /// Reader: normalized handle keys resolved from the `contact` argument by the daemon.
     public let contactKeys: [String]?
-    public init(tool: String, arguments: Arguments = [:], checkOnly: Bool = false, countOnly: Bool = false, exportContacts: Bool = false, contactKeys: [String]? = nil) {
+    /// Reader: a read-only stage of `messages_send` (`resolve` or `receipt`). The reader never sends.
+    public let send: JSON?
+    public init(tool: String, arguments: Arguments = [:], checkOnly: Bool = false, countOnly: Bool = false, exportContacts: Bool = false, contactKeys: [String]? = nil, send: JSON? = nil) {
         self.tool = tool; self.arguments = arguments; self.checkOnly = checkOnly; self.countOnly = countOnly
-        self.exportContacts = exportContacts; self.contactKeys = contactKeys
+        self.exportContacts = exportContacts; self.contactKeys = contactKeys; self.send = send
     }
+}
+
+/// What the confirmation dialog shows before a message leaves the Mac.
+public struct SendPreview: Codable, Equatable, Sendable {
+    public let title: String
+    public let detail: String
+    public let text: String
+    public init(title: String, detail: String, text: String) { self.title = title; self.detail = detail; self.text = text }
 }
 
 public struct BackendResponse: Codable, Sendable {

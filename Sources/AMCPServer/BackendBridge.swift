@@ -1,42 +1,56 @@
 import Foundation
 import AMCPCore
 
+struct ProcessResult {
+    let status: Int32
+    let output: Data
+    let errors: String
+    let timedOut: Bool
+}
+
+/// Runs one child to completion. A child that exceeds `deadline` is killed, so a stuck backend cannot hang a tool call.
+func runProcess(_ executable: URL, _ arguments: [String] = [], input: Data, environment: [String: String]? = nil, deadline: TimeInterval) throws -> ProcessResult {
+    let process = Process()
+    process.executableURL = executable
+    process.arguments = arguments
+    if let environment { process.environment = environment }
+    let input_ = Pipe(), output = Pipe(), errors = Pipe()
+    process.standardInput = input_
+    process.standardOutput = output
+    process.standardError = errors
+    try process.run()
+    let identifier = process.processIdentifier
+    let kill = DispatchWorkItem { Darwin.kill(identifier, SIGKILL) }
+    DispatchQueue.global().asyncAfter(deadline: .now() + deadline, execute: kill)
+    defer { kill.cancel() }
+    // A child that exits early closes the pipe; the exit status reports that failure.
+    try? input_.fileHandleForWriting.write(contentsOf: input)
+    try? input_.fileHandleForWriting.close()
+    let data = output.fileHandleForReading.readDataToEndOfFile()
+    let diagnostics = errors.fileHandleForReading.readDataToEndOfFile()
+    process.waitUntilExit()
+    return ProcessResult(status: process.terminationStatus, output: data, errors: String(decoding: diagnostics.prefix(4096), as: UTF8.self),
+                         timedOut: process.terminationReason == .uncaughtSignal && process.terminationStatus == SIGKILL)
+}
+
 struct BackendBridge: Sendable {
     let directory: URL
     let paths: DataPaths
-    /// A helper that exceeds this is killed, so one stuck backend cannot hang a tool call.
     var deadline: TimeInterval = 30
     func call(_ request: BackendRequest, domain: Domain) throws -> JSON {
-        let process = Process()
         let helper = switch domain {
         case .reminders: "amcp-reminders-helper"
         case .contacts: "amcp-contacts-helper"
         default: "amcp-reader-helper"
         }
-        process.executableURL = directory.appendingPathComponent(helper)
-        guard FileManager.default.isExecutableFile(atPath: process.executableURL!.path) else { throw AMCPError.unavailable("Backend helper executable missing") }
+        let executable = directory.appendingPathComponent(helper)
+        guard FileManager.default.isExecutableFile(atPath: executable.path) else { throw AMCPError.unavailable("Backend helper executable missing") }
         var environment = ["AMCP_DATA_DIR": paths.root.path, "AMCP_NOTES_DB": paths.notes.path, "AMCP_MESSAGES_DB": paths.messages.path]
         environment["AMCP_CONTACTS_FILE"] = paths.contacts?.path
-        process.environment = ProcessInfo.processInfo.environment.merging(environment) { _, value in value }
-        let input = Pipe()
-        let output = Pipe()
-        process.standardInput = input
-        process.standardOutput = output
-        process.standardError = FileHandle.nullDevice
-        try process.run()
-        let identifier = process.processIdentifier
-        let kill = DispatchWorkItem { Darwin.kill(identifier, SIGKILL) }
-        DispatchQueue.global().asyncAfter(deadline: .now() + deadline, execute: kill)
-        defer { kill.cancel() }
-        try input.fileHandleForWriting.write(contentsOf: JSONEncoder().encode(request))
-        try input.fileHandleForWriting.close()
-        let data = output.fileHandleForReading.readDataToEndOfFile()
-        process.waitUntilExit()
-        kill.cancel()
-        if process.terminationReason == .uncaughtSignal, process.terminationStatus == SIGKILL {
-            throw AMCPError.unavailable("Backend helper timed out after \(Int(deadline)) seconds; retry, then check amcp doctor")
-        }
-        guard process.terminationStatus == 0 else { throw AMCPError.unavailable("Backend helper exited unsuccessfully") }
-        return try JSONDecoder().decode(BackendResponse.self, from: data).get()
+        let result = try runProcess(executable, input: JSONEncoder().encode(request),
+                                    environment: ProcessInfo.processInfo.environment.merging(environment) { _, value in value }, deadline: deadline)
+        if result.timedOut { throw AMCPError.unavailable("Backend helper timed out after \(Int(deadline)) seconds; retry, then check amcp doctor") }
+        guard result.status == 0 else { throw AMCPError.unavailable("Backend helper exited unsuccessfully") }
+        return try JSONDecoder().decode(BackendResponse.self, from: result.output).get()
     }
 }

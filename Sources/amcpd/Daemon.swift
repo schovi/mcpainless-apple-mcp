@@ -11,6 +11,7 @@ struct Daemon {
     static func main() {
         signal(SIGPIPE, SIG_IGN)
         let arguments = Array(CommandLine.arguments.dropFirst()).filter { !$0.hasPrefix("-psn_") }
+        if arguments == ["--confirm-send"] { SendConfirmation.run() }
         if arguments.contains("--setup") || (arguments.isEmpty && Bundle.main.bundleURL.pathExtension == "app") {
             SetupApplication.run(paths: DataPaths(), applicationURL: Bundle.main.bundleURL)
             return

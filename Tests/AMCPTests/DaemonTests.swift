@@ -108,9 +108,13 @@ import AMCPIPC
     defer { try? FileManager.default.removeItem(at: directory) }
     var policy = Policy()
     try policy.set(.reminders, .write)
+    try policy.set(.messages, .write)
     try policy.save(to: directory.appendingPathComponent("policy.json"))
     let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
     for (helper, request) in [
+        // The reader serves messages_send only as a read-only stage, and no read tool accepts a stage.
+        ("amcp-reader-helper", BackendRequest(tool: "messages_send", arguments: ["to": .string("+420777000111"), "text": .string("Never sent")])),
+        ("amcp-reader-helper", BackendRequest(tool: "messages_chats", send: .object(["stage": .string("resolve")]))),
         ("amcp-reader-helper", BackendRequest(tool: "reminders_create", arguments: ["title": .string("Never saved")])),
         ("amcp-reminders-helper", BackendRequest(tool: "notes_folders")),
         ("amcp-contacts-helper", BackendRequest(tool: "notes_folders", exportContacts: true)),

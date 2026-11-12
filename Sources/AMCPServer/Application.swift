@@ -10,15 +10,18 @@ public actor Application {
     private let audit: AuditLog
     private let bridge: BackendBridge?
     private let reminders: RemindersBackend
-    public init(paths: DataPaths = DataPaths(), helperDirectory: URL? = nil, helperDeadline: TimeInterval = 30) async {
+    private let sender: MessageSender?
+    /// Without `messageSender`, sending uses the bundled confirmation dialog next to the helpers. In-process mode has no sender.
+    public init(paths: DataPaths = DataPaths(), helperDirectory: URL? = nil, helperDeadline: TimeInterval = 30, messageSender: MessageSender? = nil) async {
         bridge = helperDirectory.map { BackendBridge(directory: $0, paths: paths, deadline: helperDeadline) }
+        sender = messageSender ?? helperDirectory.map { .system(confirmExecutable: $0.appendingPathComponent("amcpd")) }
         self.paths = paths
         audit = AuditLog(url: paths.audit)
         reminders = await RemindersBackend()
     }
     public func routes() throws -> [Route] {
         let policy = try Policy.load(from: paths.policy)
-        var available = Router.routes.filter { policy.allows($0) }
+        var available = Router.routes.filter { policy.allows($0) && ($0.tool != "messages_send" || sender != nil) }
         for domain in [Domain.notes, .messages] where policy.mode(for: domain) != .off {
             do {
                 switch domain {
@@ -55,7 +58,8 @@ public actor Application {
                 contactKeys = index.keys(matchingName: contact).sorted()
             }
             var result: JSON
-            if let bridge, route.domain != .system {
+            if tool == "messages_send" { result = try await send(arguments, index: index) }
+            else if let bridge, route.domain != .system {
                 result = try bridge.call(BackendRequest(tool: tool, arguments: arguments, contactKeys: contactKeys), domain: route.domain)
             } else { switch route.domain {
             case .system: result = try tool == "amcp_status" ? doctor() : capabilities()
@@ -79,7 +83,7 @@ public actor Application {
         .object([
             "tools": .array(try routes().map { .object(["name": .string($0.tool), "backend": .string($0.backend), "write": .bool($0.writes)]) }),
             "transport": .string(bridge == nil ? "stdio, in-process" : "Unix socket, subprocess helpers"),
-            "write_support": .array([.string("reminders_create"), .string("reminders_update"), .string("reminders_complete")]),
+            "write_support": .array(Router.routes.filter(\.writes).map { .string($0.tool) }),
             "notes_format": .string("lossy plain text Markdown; title and decoded body search"),
             "messages_decoder": .string("leading NSString in little-endian typedstream v4"),
             "schema_status": try doctor(),
@@ -105,6 +109,48 @@ public actor Application {
             domains[domain.rawValue] = .object(["mode": .string(policy.mode(for: domain).rawValue), "status": .string(status)])
         }
         return .object(["executor": .string(ProcessInfo.processInfo.processName), "domains": .object(domains), "permission_prompts": .bool(false), "architecture": .string(bridge == nil ? "in-process; TCC attribution unverified" : "subprocess helpers; responsible TCC identity depends on launcher")])
+    }
+
+    /// Resolve, confirm, send, then report only what Messages recorded. An uncertain send is never repeated.
+    private func send(_ arguments: Arguments, index: ContactIndex?) async throws -> JSON {
+        guard let sender else { throw AMCPError.unavailable("Sending needs the AMCP background service; open AMCP.app") }
+        let bridge = self.bridge, source = paths.messages
+        let reader: @Sendable (JSON) throws -> JSON = { stage in
+            if let bridge { return try bridge.call(BackendRequest(tool: "messages_send", arguments: arguments, send: stage), domain: .messages) }
+            return try MessagesReader(source: source).sendSupport(stage, arguments: arguments)
+        }
+        guard case .object(let target) = try reader(.object(["stage": .string("resolve")])), let baseline = target["baseline"],
+              let mode = target["mode"]?.string, let address = target["target"]?.string, let service = target["service"]?.string,
+              case .array(let handles) = target["participants"] else { throw AMCPError.unavailable("Cannot resolve the recipient") }
+        let text = try arguments.requiredString("text")
+        let people = handles.compactMap(\.string).map { handle in index?.name(for: handle).map { "\($0) (\(handle))" } ?? handle }.joined(separator: ", ")
+        let preview = SendPreview(title: target["name"]?.string ?? people, detail: "\(people) · \(mode == "chat" ? "group conversation" : service)", text: text)
+        // The dialog can stay open for most of a minute; keep that wait off the actor and the cooperative pool.
+        let confirmed = try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Bool, any Error>) in
+            DispatchQueue.global().async { continuation.resume(with: Result { try sender.confirm(preview) }) }
+        }
+        try await audit.append(AuditEvent(tool: "messages_send", backend: "applescript", result: confirmed ? "confirmed" : "declined"))
+        guard confirmed else {
+            throw AMCPError.denied("The person at the Mac did not confirm this message. Nothing was sent. Do not send it again unless they ask.")
+        }
+        var rejection: String?
+        do { try sender.send(mode, address, service, text) }
+        catch AMCPError.unavailable(let message) { rejection = message }
+        // A rejected request still gets a short check: a message that left anyway must not be reported as unsent.
+        let deadline = Date().addingTimeInterval(rejection == nil ? sender.receiptDeadline : min(2, sender.receiptDeadline))
+        let stage = JSON.object(["stage": .string("receipt"), "baseline": baseline, "mode": .string(mode), "target": .string(address)])
+        var receipt: [String: JSON]?
+        while true {
+            if case .object(let found)? = try? reader(stage), found["found"] == .bool(true) {
+                receipt = found
+                if found["status"] != .string("pending") { break }
+            }
+            guard Date() < deadline else { break }
+            try await Task.sleep(for: .milliseconds(400))
+        }
+        if var receipt { receipt["found"] = nil; return .object(receipt) }
+        if let rejection { throw AMCPError.unavailable("\(rejection) Messages recorded no outgoing message, so nothing was sent.") }
+        return .object(["status": .string("outcome_unknown"), "note": .string("Messages accepted the request but recorded no outgoing message yet. It may still send. Ask the person to check the Messages app. Do not send again.")])
     }
 
     private func contactIndex() throws -> ContactIndex {

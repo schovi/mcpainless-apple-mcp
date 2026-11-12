@@ -10,8 +10,11 @@ import AMCPServer
     let paths = DataPaths(root: directory, messages: fixture("chat.db"), notes: fixture("NoteStore.sqlite"))
     var policy = Policy()
     try policy.set(.reminders, .write)
+    try policy.set(.messages, .write)
     try policy.save(to: paths.policy)
-    let tools = try await MCPService.tools(for: await Application(paths: paths))
+    // The sender is never called; it only makes messages_send visible.
+    let sender = MessageSender(confirm: { _ in false }, send: { _, _, _, _ in })
+    let tools = try await MCPService.tools(for: await Application(paths: paths, messageSender: sender))
     #expect(tools.count == Router.routes.count)
     var definitions: [String: JSON] = [:]
     for tool in tools {

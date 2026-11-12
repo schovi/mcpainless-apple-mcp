@@ -87,7 +87,8 @@ struct CLI {
                 amcp live-smoke [--in-process|--helpers]
                 amcp doctor [--in-process|--helpers|--mcp-config claude]
                 amcp config [<reminders|notes|messages|contacts> <off|read|write>]
-                Write mode enables Reminders create, update and complete. Notes, Messages and Contacts remain read-only.
+                Write mode enables Reminders create, update and complete, and Messages send with a confirmation dialog.
+                Notes and Contacts remain read-only.
                 """)
         default: throw AMCPError.invalid("Unknown command. Run amcp --help")
         }

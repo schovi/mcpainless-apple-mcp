@@ -10,11 +10,14 @@ struct ReaderHelper {
             let request = try HelperProtocol.readRequest()
             let policy = try Policy.load(from: DataPaths().policy)
             let route = try Router.route(request.tool, policy: policy)
-            guard [.notes, .messages].contains(route.domain), !route.writes else { throw AMCPError.denied("Reader domain denied") }
+            // The only write route the reader serves is the read-only part of messages_send.
+            guard [.notes, .messages].contains(route.domain), route.writes == (request.send != nil) else { throw AMCPError.denied("Reader domain denied") }
             try route.validate(request.arguments)
             let paths = DataPaths()
             let value: JSON
-            if request.checkOnly {
+            if let send = request.send {
+                value = try MessagesReader(source: paths.messages).sendSupport(send, arguments: request.arguments)
+            } else if request.checkOnly {
                 if route.domain == .notes { try NotesReader(source: paths.notes).check() }
                 else { try MessagesReader(source: paths.messages).check() }
                 value = .string("ok")

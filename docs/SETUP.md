@@ -31,6 +31,14 @@ Saving selections, checking status and starting the service never request consen
 Only clicking **Request Access…** invokes the Reminders consent API.
 If macOS already denied access, use **Open Reminders Settings…** to change that choice.
 
+## Sending messages
+
+Enable **Allow sending messages**, save, then click **Request Access…** under Sending messages.
+macOS asks once to let AMCP control Messages. That request sends no message.
+Every later send shows a dialog with the recipient and the full text. Nothing leaves until you click **Send**.
+Return does not confirm. The dialog expires after 45 seconds and then counts as declined.
+If macOS shows no prompt, use **Open Automation Settings…** and enable Messages under AMCP.
+
 ## Full Disk Access
 
 AMCP cannot grant Full Disk Access itself.

@@ -4,7 +4,7 @@ import AMCPCore
 public struct MessagesReader: Sendable {
     public let source: URL
     public init(source: URL) { self.source = source }
-    private func open() throws -> SQLiteSnapshot {
+    func open() throws -> SQLiteSnapshot {
         let database = try SQLiteSnapshot(source: source)
         try database.require("chat", ["guid", "display_name", "chat_identifier"])
         try database.require("message", ["guid", "text", "attributedBody", "date", "is_from_me", "is_read", "handle_id"])
