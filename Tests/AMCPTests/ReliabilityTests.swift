@@ -1,0 +1,75 @@
+import Foundation
+import Testing
+import CSQLite
+@testable import AMCPCore
+import AMCPServer
+
+private func execute(_ sql: String, at url: URL) {
+    var database: OpaquePointer?
+    #expect(sqlite3_open(url.path, &database) == SQLITE_OK)
+    #expect(sqlite3_exec(database, sql, nil, nil, nil) == SQLITE_OK)
+    sqlite3_close(database)
+}
+
+@Test func snapshotRetakesACopyThatOverlapsAWrite() throws {
+    let directory = try temporaryDirectory()
+    defer { try? FileManager.default.removeItem(at: directory) }
+    let source = directory.appendingPathComponent("fixture.sqlite")
+    execute("CREATE TABLE fixture(value TEXT); INSERT INTO fixture VALUES('first');", at: source)
+    var attempts = 0
+    let snapshot = try SQLiteSnapshot(source: source) { attempt in
+        attempts += 1
+        if attempt == 0 { execute("INSERT INTO fixture VALUES('written during copy');", at: source) }
+    }
+    #expect(attempts == 2)
+    #expect(try snapshot.query("SELECT value FROM fixture").count == 2)
+}
+
+@Test func snapshotStopsAfterBoundedAttempts() throws {
+    let directory = try temporaryDirectory()
+    defer { try? FileManager.default.removeItem(at: directory) }
+    let source = directory.appendingPathComponent("fixture.sqlite")
+    execute("CREATE TABLE fixture(value TEXT);", at: source)
+    var attempts = 0
+    #expect(throws: AMCPError.self) {
+        _ = try SQLiteSnapshot(source: source) { _ in
+            attempts += 1
+            execute("INSERT INTO fixture VALUES('busy');", at: source)
+        }
+    }
+    #expect(attempts == SQLiteSnapshot.copyAttempts)
+}
+
+@Test func damagedCopyIsUnavailableAndKeepsDomainToolsListed() async throws {
+    let directory = try temporaryDirectory()
+    defer { try? FileManager.default.removeItem(at: directory) }
+    let damaged = directory.appendingPathComponent("damaged.sqlite")
+    try Data(repeating: 0x41, count: 8192).write(to: damaged)
+    do {
+        _ = try SQLiteSnapshot(source: damaged)
+        Issue.record("A damaged database must not open")
+    } catch AMCPError.unavailable {
+    } catch { Issue.record("Expected unavailable, got \(error)") }
+    // `unsupported` hides a domain from tools/list; a transient read failure must not.
+    let application = await Application(paths: DataPaths(root: directory, messages: damaged, notes: damaged))
+    let tools = try await MCPService.tools(for: application).map(\.name)
+    #expect(tools.contains("messages_chats") && tools.contains("notes_folders"))
+}
+
+@Test func staleCopySweepRemovesOnlyOldSnapshotDirectories() throws {
+    let parent = try temporaryDirectory()
+    defer { try? FileManager.default.removeItem(at: parent) }
+    func make(_ name: String, age: TimeInterval) throws -> URL {
+        let url = parent.appendingPathComponent(name)
+        try FileManager.default.createDirectory(at: url, withIntermediateDirectories: false)
+        try FileManager.default.setAttributes([.modificationDate: Date(timeIntervalSinceNow: -age)], ofItemAtPath: url.path)
+        return url
+    }
+    let stale = try make("amcp-\(UUID().uuidString)", age: 3600)
+    let active = try make("amcp-\(UUID().uuidString)", age: 5)
+    let unrelated = try make("amcp-install-\(UUID().uuidString)", age: 3600)
+    SQLiteSnapshot.removeStaleCopies(in: parent)
+    #expect(!FileManager.default.fileExists(atPath: stale.path))
+    #expect(FileManager.default.fileExists(atPath: active.path))
+    #expect(FileManager.default.fileExists(atPath: unrelated.path))
+}

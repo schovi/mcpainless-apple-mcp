@@ -20,20 +20,31 @@ public enum SQLValue: Sendable, Equatable {
 public final class SQLiteSnapshot {
     private var database: OpaquePointer?
     private let directory: URL
-    public init(source: URL) throws {
+    public static let copyAttempts = 5
+    public convenience init(source: URL) throws { try self.init(source: source, afterCopy: { _ in }) }
+    /// `afterCopy` runs after each copy attempt, before the source is compared again. Tests use it to change the source.
+    init(source: URL, afterCopy: (Int) throws -> Void) throws {
         directory = FileManager.default.temporaryDirectory.appendingPathComponent("amcp-\(UUID().uuidString)")
         try privateDirectory(directory)
         do {
             let destination = directory.appendingPathComponent(source.lastPathComponent)
             let files = ["", "-wal", "-shm"]
-            let before = try Self.fingerprints(source, files)
-            for suffix in files where before[suffix] != nil {
-                let target = URL(fileURLWithPath: destination.path + suffix)
-                try FileManager.default.copyItem(at: URL(fileURLWithPath: source.path + suffix), to: target)
-                try FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: target.path)
-            }
-            guard before == (try Self.fingerprints(source, files)) else {
-                throw AMCPError.unavailable("Database changed during copy; retry")
+            // The owning app writes at any time. A copy that overlaps a write is discarded and taken again.
+            var attempt = 0
+            while true {
+                let before = try Self.fingerprints(source, files)
+                for suffix in files {
+                    let target = URL(fileURLWithPath: destination.path + suffix)
+                    try? FileManager.default.removeItem(at: target)
+                    guard before[suffix] != nil else { continue }
+                    try FileManager.default.copyItem(at: URL(fileURLWithPath: source.path + suffix), to: target)
+                    try FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: target.path)
+                }
+                try afterCopy(attempt)
+                if before == (try Self.fingerprints(source, files)) { break }
+                attempt += 1
+                guard attempt < Self.copyAttempts else { throw AMCPError.unavailable("Database changed during every copy attempt; retry") }
+                Thread.sleep(forTimeInterval: 0.05 * Double(1 << (attempt - 1)))
             }
             guard sqlite3_open_v2(destination.path, &database, SQLITE_OPEN_READONLY | SQLITE_OPEN_NOMUTEX, nil) == SQLITE_OK else {
                 throw AMCPError.unavailable("Cannot open database copy")
@@ -49,6 +60,17 @@ public final class SQLiteSnapshot {
         }
     }
     deinit { sqlite3_close(database); try? FileManager.default.removeItem(at: directory) }
+    /// A killed process cannot run `deinit`. Removes the private copies it left behind; `age` must exceed every call deadline.
+    public static func removeStaleCopies(olderThan age: TimeInterval = 600, in parent: URL = FileManager.default.temporaryDirectory) {
+        let manager = FileManager.default
+        for entry in (try? manager.contentsOfDirectory(at: parent, includingPropertiesForKeys: [.contentModificationDateKey])) ?? [] {
+            let name = entry.lastPathComponent
+            guard name.hasPrefix("amcp-"), UUID(uuidString: String(name.dropFirst(5))) != nil,
+                  let modified = try? entry.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate,
+                  modified.timeIntervalSinceNow < -age else { continue }
+            try? manager.removeItem(at: entry)
+        }
+    }
     private static func fingerprints(_ source: URL, _ suffixes: [String]) throws -> [String: String] {
         var result: [String: String] = [:]
         for suffix in suffixes {
@@ -66,7 +88,9 @@ public final class SQLiteSnapshot {
     public func query(_ sql: String, _ parameters: [SQLValue] = []) throws -> [[String: SQLValue]] {
         var statement: OpaquePointer?
         guard sqlite3_prepare_v2(database, sql, -1, &statement, nil) == SQLITE_OK else {
-            throw AMCPError.unsupported("Unsupported database schema or query")
+            // Only a missing table or column means an unknown schema. Callers hide a domain on `unsupported`, so a damaged copy must not look like one.
+            let missing = sqlite3_errcode(database) == SQLITE_ERROR && String(cString: sqlite3_errmsg(database)).hasPrefix("no such")
+            throw missing ? AMCPError.unsupported("Unsupported database schema or query") : AMCPError.unavailable("Cannot read database copy")
         }
         defer { sqlite3_finalize(statement) }
         let transient = unsafeBitCast(-1, to: sqlite3_destructor_type.self)
