@@ -26,6 +26,8 @@ The installer does not open GUI or consent dialogs. `/Applications` must be writ
 Running `amcp` without arguments opens the same window. Every domain is optional.
 Setup starts the service from its own app bundle when the window opens. **Start or Restart Service** restarts it by hand.
 See [setup instructions](docs/SETUP.md), including preparation without opening a window.
+AMCP has no Dock icon. Its window has switches for **Start at login** and **Show in menu bar**, and **Quit AMCP** stops the service too.
+See [lifecycle](docs/LIFECYCLE.md) for what runs when, and what a reinstall does.
 
 `serve --stdio` holds the MCP session and sends each request to the daemon over its private Unix socket, one short connection per request.
 A daemon restart or upgrade does not end the session. Without a daemon, a tool call returns an error that says to open AMCP.app.

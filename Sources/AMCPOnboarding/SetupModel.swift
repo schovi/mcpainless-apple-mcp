@@ -28,6 +28,7 @@ public final class SetupModel: ObservableObject {
     @Published public private(set) var serviceRunning = false
     @Published public private(set) var message = "Choose the apps you want to expose, then save your selections."
     @Published public var error: String?
+    @Published public private(set) var settings: AppSettings
     public let applicationURL: URL
     private let paths: DataPaths
     private var savedPolicy: Policy
@@ -36,6 +37,7 @@ public final class SetupModel: ObservableObject {
     private let requestContactsAccess: @MainActor () async throws -> Bool
     private let requestMessagesControl: @Sendable () throws -> Bool
     private let startBackgroundService: @Sendable () async throws -> Void
+    private let stopBackgroundService: @Sendable () throws -> Void
 
     public init(
         paths: DataPaths,
@@ -44,8 +46,11 @@ public final class SetupModel: ObservableObject {
         requestRemindersAccess: (@MainActor () async throws -> Bool)? = nil,
         requestContactsAccess: (@MainActor () async throws -> Bool)? = nil,
         requestMessagesControl: (@Sendable () throws -> Bool)? = nil,
-        startBackgroundService: (@Sendable () async throws -> Void)? = nil
+        startBackgroundService: (@Sendable () async throws -> Void)? = nil,
+        stopBackgroundService: (@Sendable () throws -> Void)? = nil
     ) throws {
+        // A damaged settings file falls back to the defaults; it holds no access decision.
+        settings = (try? AppSettings.load(from: paths.settings)) ?? AppSettings()
         self.paths = paths
         self.applicationURL = applicationURL
         let policy = try Policy.load(from: paths.policy)
@@ -75,8 +80,10 @@ public final class SetupModel: ObservableObject {
         }
         self.requestMessagesControl = requestMessagesControl ?? { try MessageSender.requestAutomation() }
         self.startBackgroundService = startBackgroundService ?? {
-            try AgentInstallation.replace(executable: directory.appendingPathComponent("amcpd"), paths: paths)
+            let settings = (try? AppSettings.load(from: paths.settings)) ?? AppSettings()
+            try AgentInstallation.replace(executable: directory.appendingPathComponent("amcpd"), paths: paths, startAtLogin: settings.startAtLogin)
         }
+        self.stopBackgroundService = stopBackgroundService ?? { try AgentInstallation.stop() }
     }
     public var hasUnsavedChanges: Bool {
         [Domain.reminders, .notes, .messages, .contacts].contains { selection.mode(for: $0) != savedPolicy.mode(for: $0) }
@@ -170,6 +177,34 @@ public final class SetupModel: ObservableObject {
             message = "Background service started with your saved selections."
             try await refreshStatuses()
         } catch { self.error = error.localizedDescription }
+    }
+    /// Re-registers the service, because "start at login" is where its registration lives.
+    public func setStartAtLogin(_ enabled: Bool) async {
+        guard !busy, settings.startAtLogin != enabled else { return }
+        busy = true
+        defer { busy = false }
+        var updated = settings
+        updated.startAtLogin = enabled
+        do {
+            try updated.save(to: paths.settings)
+            settings = updated
+            let start = startBackgroundService
+            try await Task.detached { try await start() }.value
+            message = enabled ? "AMCP starts when you log in." : "AMCP starts only when you open it."
+            try await refreshStatuses()
+        } catch { self.error = error.localizedDescription }
+    }
+    public func setShowInMenuBar(_ enabled: Bool) {
+        var updated = settings
+        updated.showInMenuBar = enabled
+        do { try updated.save(to: paths.settings); settings = updated }
+        catch { self.error = error.localizedDescription }
+    }
+    /// Stops the service for this login session. Opening AMCP starts it again.
+    public func stopService() async {
+        let stop = stopBackgroundService
+        do { try await Task.detached { try stop() }.value; serviceRunning = false }
+        catch { self.error = error.localizedDescription }
     }
     /// Called when the window opens: a stopped service is the usual reason that clients see no access.
     public func startServiceIfStopped() async {

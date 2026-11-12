@@ -157,5 +157,5 @@ private func execute(_ sql: String, at url: URL) {
     #expect(rename(update.path, installed.path) == 0)
     for _ in 0..<80 where daemon.isRunning { try await Task.sleep(for: .milliseconds(100)) }
     #expect(!daemon.isRunning)
-    #expect(daemon.terminationStatus == 0)
+    if !daemon.isRunning { #expect(daemon.terminationStatus == 0) }
 }

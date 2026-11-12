@@ -4,8 +4,13 @@ import AMCPCore
 
 public enum AgentInstallation {
     public static let label = "cz.schovi.amcp"
-    public static var plist: URL {
-        FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Library/LaunchAgents/\(label).plist")
+    /// launchd loads every plist in LaunchAgents at login. A plist outside it lives only until logout, which is how "start at login" is turned off.
+    public static func plist(startAtLogin: Bool, paths: DataPaths) -> URL {
+        startAtLogin ? FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Library/LaunchAgents/\(label).plist")
+                     : paths.root.appendingPathComponent("\(label).plist")
+    }
+    static func installed(_ paths: DataPaths) -> URL? {
+        [true, false].map { plist(startAtLogin: $0, paths: paths) }.first { FileManager.default.fileExists(atPath: $0.path) }
     }
     public static func properties(executable: URL, paths: DataPaths, environment: [String: String]) -> [String: Any] {
         var variables = ["AMCP_DATA_DIR": paths.root.path, "AMCP_SOCKET_PATH": paths.socket.path]
@@ -20,9 +25,10 @@ public enum AgentInstallation {
             "Umask": 0o077,
         ]
     }
-    public static func install(executable: URL, paths: DataPaths) throws {
+    public static func install(executable: URL, paths: DataPaths, startAtLogin: Bool = true) throws {
         guard FileManager.default.isExecutableFile(atPath: executable.path) else { throw AMCPError.unavailable("amcpd companion executable missing") }
-        guard !FileManager.default.fileExists(atPath: plist.path) else { throw AMCPError.unavailable("Agent plist already exists; uninstall-agent before replacing it") }
+        guard installed(paths) == nil else { throw AMCPError.unavailable("Agent plist already exists; uninstall-agent before replacing it") }
+        let plist = plist(startAtLogin: startAtLogin, paths: paths)
         if let descriptor = try LocalSocket.connect(path: paths.socket.path) {
             close(descriptor)
             throw AMCPError.unavailable("Daemon socket already active")
@@ -45,8 +51,10 @@ public enum AgentInstallation {
             throw error
         }
     }
-    public static func replace(executable: URL, paths: DataPaths) throws {
+    public static func replace(executable: URL, paths: DataPaths, startAtLogin: Bool = true) throws {
         let previous: Data?
+        // A failed replacement restores the previous registration where it was.
+        let plist = installed(paths) ?? plist(startAtLogin: startAtLogin, paths: paths)
         if FileManager.default.fileExists(atPath: plist.path) {
             let data = try Data(contentsOf: plist)
             let properties = try PropertyListSerialization.propertyList(from: data, format: nil) as? [String: Any]
@@ -60,8 +68,8 @@ public enum AgentInstallation {
             try FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: backup.path)
         }
         do {
-            try replaceWithRollback(previous: previous, stop: uninstall, start: {
-                try install(executable: executable, paths: paths)
+            try replaceWithRollback(previous: previous, stop: { try uninstall(paths: paths) }, start: {
+                try install(executable: executable, paths: paths, startAtLogin: startAtLogin)
             }, restore: { data in
                 try data.write(to: plist, options: .atomic)
                 try FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: plist.path)
@@ -87,8 +95,12 @@ public enum AgentInstallation {
             throw startError
         }
     }
-    public static func uninstall() throws {
-        guard FileManager.default.fileExists(atPath: plist.path) else { throw AMCPError.unavailable("No amcp agent plist installed") }
+    /// Stops the service for this login session and keeps its registration, so "start at login" still applies.
+    public static func stop() throws {
+        try launchctl(["bootout", "gui/\(geteuid())/\(label)"], allowMissing: true)
+    }
+    public static func uninstall(paths: DataPaths = DataPaths()) throws {
+        guard let plist = installed(paths) else { throw AMCPError.unavailable("No amcp agent plist installed") }
         let object = try PropertyListSerialization.propertyList(from: Data(contentsOf: plist), format: nil) as? [String: Any]
         guard object?["Label"] as? String == label else { throw AMCPError.denied("Agent plist has unexpected identity") }
         try launchctl(["bootout", "gui/\(geteuid())/\(label)"], allowMissing: true)

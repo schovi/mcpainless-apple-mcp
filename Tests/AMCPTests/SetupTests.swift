@@ -112,3 +112,56 @@ private func accessStatus(_ status: String = "off") -> JSON {
     await model.startServiceIfStopped()
     #expect(await service.starts == 1)
 }
+
+@Test func appSettingsDefaultToLoginAndMenuBarAndTolerateMissingKeys() throws {
+    let directory = try temporaryDirectory()
+    defer { try? FileManager.default.removeItem(at: directory) }
+    let paths = DataPaths(root: directory)
+    #expect(try AppSettings.load(from: paths.settings) == AppSettings())
+    #expect(AppSettings().startAtLogin && AppSettings().showInMenuBar)
+    try Data(#"{"startAtLogin":false}"#.utf8).write(to: paths.settings)
+    let partial = try AppSettings.load(from: paths.settings)
+    #expect(!partial.startAtLogin && partial.showInMenuBar)
+    var changed = AppSettings()
+    changed.showInMenuBar = false
+    try changed.save(to: paths.settings)
+    #expect(try AppSettings.load(from: paths.settings) == changed)
+    // launchd loads LaunchAgents at login; a registration in the data directory lasts only for the session.
+    #expect(AgentInstallation.plist(startAtLogin: true, paths: paths).path.hasSuffix("Library/LaunchAgents/cz.schovi.amcp.plist"))
+    #expect(AgentInstallation.plist(startAtLogin: false, paths: paths).path == directory.appendingPathComponent("cz.schovi.amcp.plist").path)
+}
+
+@Test @MainActor func generalSettingsPersistAndDriveTheService() async throws {
+    let directory = try temporaryDirectory()
+    defer { try? FileManager.default.removeItem(at: directory) }
+    let paths = DataPaths(root: directory)
+    actor Service {
+        var registeredWithLogin: [Bool] = [], stops = 0, running = true
+        func register(_ login: Bool) { registeredWithLogin.append(login); running = true }
+        func stop() { stops += 1; running = false }
+    }
+    let service = Service()
+    final class Stops: @unchecked Sendable { var count = 0 }
+    let stops = Stops()
+    let model = try SetupModel(paths: paths, applicationURL: directory.appendingPathComponent("AMCP.app"), checkStatus: {
+        guard case .object(var status) = accessStatus("ok") else { return .null }
+        status["background_service_running"] = .bool(await service.running)
+        return .object(status)
+    }, startBackgroundService: {
+        // The real registration reads the saved setting, so the setting must be on disk before the service restarts.
+        await service.register(try AppSettings.load(from: paths.settings).startAtLogin)
+    }, stopBackgroundService: { stops.count += 1 })
+    #expect(model.settings == AppSettings())
+    await model.setStartAtLogin(false)
+    #expect(await service.registeredWithLogin == [false])
+    #expect(try !AppSettings.load(from: paths.settings).startAtLogin)
+    await model.setStartAtLogin(false)
+    #expect(await service.registeredWithLogin == [false])
+    model.setShowInMenuBar(false)
+    #expect(try AppSettings.load(from: paths.settings) == model.settings && !model.settings.showInMenuBar)
+    await model.checkAccess()
+    #expect(model.serviceRunning)
+    // Quit stops the service; closing the window calls nothing.
+    await model.stopService()
+    #expect(stops.count == 1 && !model.serviceRunning)
+}

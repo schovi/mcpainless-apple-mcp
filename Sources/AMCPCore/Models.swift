@@ -79,4 +79,5 @@ public struct DataPaths: Sendable {
     }
     public var policy: URL { root.appendingPathComponent("policy.json") }
     public var audit: URL { root.appendingPathComponent("audit.jsonl") }
+    public var settings: URL { root.appendingPathComponent("settings.json") }
 }

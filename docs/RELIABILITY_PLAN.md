@@ -192,7 +192,7 @@ Principles: no Save button, no manual restart, no step order to remember, plain 
 6. Every error names the cause and has one button that fixes it. Remove "Copy Daemon Path" from the main view.
 7. The app never edits a client configuration file. It only copies text (iMCP #47 erased a user's config).
 8. Try the new Settings deep link first, then the old one, then open System Settings.
-9. App icon and About panel version.
+9. App icon and About panel version. Done ahead of the rest: no Dock icon, menu bar item, Start at login, Quit AMCP (see `LIFECYCLE.md`).
 10. VoiceOver labels, full keyboard access, light and dark appearance. Manual check on both Macs.
 
 ### Phase 7. Notes write (needs Automation consent)

@@ -33,7 +33,8 @@ def stop():
     processes = []
     for line in output.splitlines():
         identifier, executable = line.strip().split(None, 1)
-        if Path(executable).name in EXECUTABLES:
+        # The stdio shims stay: they hold the clients' MCP sessions, read no Apple data and reconnect to the new service.
+        if Path(executable).name in EXECUTABLES - {'amcp'}:
             processes.append(int(identifier))
     for identifier in processes:
         try:

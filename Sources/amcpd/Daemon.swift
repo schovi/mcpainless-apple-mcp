@@ -9,9 +9,14 @@ import AMCPOnboarding
 struct Daemon {
     @MainActor
     static func main() {
+        _ = ExecutableWatch.launchIdentity
         signal(SIGPIPE, SIG_IGN)
         let arguments = Array(CommandLine.arguments.dropFirst()).filter { !$0.hasPrefix("-psn_") }
         if arguments == ["--confirm-send"] { SendConfirmation.run() }
+        if arguments == ["--menubar"] {
+            SetupApplication.run(paths: DataPaths(), applicationURL: Bundle.main.bundleURL, showWindow: false)
+            return
+        }
         if arguments.contains("--setup") || (arguments.isEmpty && Bundle.main.bundleURL.pathExtension == "app") {
             SetupApplication.run(paths: DataPaths(), applicationURL: Bundle.main.bundleURL)
             return
@@ -34,10 +39,15 @@ struct Daemon {
                 print(try await application.liveSmoke().encoded())
                 return
             }
-            guard CommandLine.arguments.count == 1 || Array(CommandLine.arguments.dropFirst()) == ["--daemon"] else { throw AMCPError.invalid("Usage: amcpd [--daemon|--probe|--setup]") }
+            guard CommandLine.arguments.count == 1 || Array(CommandLine.arguments.dropFirst()) == ["--daemon"] else { throw AMCPError.invalid("Usage: amcpd [--daemon|--probe|--setup|--menubar]") }
             let listener = try LocalSocket.listen(path: paths.socket.path)
             defer { close(listener); unlink(paths.socket.path) }
             SQLiteSnapshot.removeStaleCopies()
+            // The service runs at login without any window. It opens the app in the background so the menu bar item is there.
+            let settings = (try? AppSettings.load(from: paths.settings)) ?? AppSettings()
+            if Bundle.main.bundleURL.pathExtension == "app", settings.showInMenuBar, !AppLauncher.interfaceIsRunning() {
+                AppLauncher.open(Bundle.main.bundleURL, arguments: ["--menubar"], background: true)
+            }
             // launchd restarts the service from the updated executable; clients keep their sessions and retry.
             ExecutableWatch.start {
                 FileHandle.standardError.write(Data("amcpd: executable replaced by an update; restarting\n".utf8))

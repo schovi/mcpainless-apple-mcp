@@ -2,14 +2,38 @@ import AppKit
 import SwiftUI
 import AMCPCore
 import AMCPIPC
+import Combine
+
+public enum AppLauncher {
+    /// Opens the app bundle through LaunchServices. LaunchServices inherits no environment, so AMCP's path overrides are passed on.
+    public static func open(_ applicationURL: URL, arguments: [String] = [], newInstance: Bool = false, background: Bool = false) {
+        let process = Process()
+        process.executableURL = URL(fileURLWithPath: "/usr/bin/open")
+        var options = (newInstance ? ["-n"] : []) + (background ? ["-g"] : [])
+        for (key, value) in ProcessInfo.processInfo.environment where key.hasPrefix("AMCP_") { options += ["--env", "\(key)=\(value)"] }
+        options.append(applicationURL.path)
+        if !arguments.isEmpty { options += ["--args"] + arguments }
+        process.arguments = options
+        try? process.run()
+        process.waitUntilExit()
+    }
+    /// True when a settings window or menu bar process of this bundle already runs. The headless service does not count.
+    public static func interfaceIsRunning() -> Bool {
+        NSRunningApplication.runningApplications(withBundleIdentifier: SetupBundle.identifier).contains {
+            $0.processIdentifier != getpid() && $0.activationPolicy != .prohibited
+        }
+    }
+}
 
 @MainActor
 public enum SetupApplication {
-    public static func run(paths: DataPaths, applicationURL: URL) {
+    /// `showWindow` false starts with only the menu bar item; the service launches the app that way at login.
+    public static func run(paths: DataPaths, applicationURL: URL, showWindow: Bool = true) {
         let application = NSApplication.shared
-        application.setActivationPolicy(.regular)
+        // No Dock icon: the window and the menu bar item are the app's whole surface.
+        application.setActivationPolicy(.accessory)
         let delegate: SetupDelegate
-        do { delegate = try SetupDelegate(paths: paths, applicationURL: applicationURL) }
+        do { delegate = try SetupDelegate(paths: paths, applicationURL: applicationURL, showWindowAtLaunch: showWindow) }
         catch {
             let alert = NSAlert()
             alert.messageText = "AMCP could not load its settings."
@@ -22,44 +46,76 @@ public enum SetupApplication {
         ExecutableWatch.start { relaunchAfterUpdate(applicationURL) }
         withExtendedLifetime(delegate) { application.run() }
     }
-    /// An update replaced this app while its window was open. The old process fails every permission check, so the new app takes over.
+    /// An update replaced this app while it ran. The old process fails every permission check, so the new app takes over.
     private nonisolated static func relaunchAfterUpdate(_ applicationURL: URL) {
         let executable = applicationURL.appendingPathComponent("Contents/MacOS/amcpd").path
         // The installer moves the new bundle into place a moment after it removes the old one.
         for _ in 0..<50 where !FileManager.default.isExecutableFile(atPath: executable) { Thread.sleep(forTimeInterval: 0.2) }
-        let open = Process()
-        open.executableURL = URL(fileURLWithPath: "/usr/bin/open")
-        open.arguments = ["-n", applicationURL.path] + ProcessInfo.processInfo.environment.filter { $0.key.hasPrefix("AMCP_") }.flatMap { ["--env", "\($0.key)=\($0.value)"] }
-        try? open.run()
-        open.waitUntilExit()
+        // The status item owns a window too; only a window that can become main is the settings window.
+        let windowOpen = DispatchQueue.main.sync { MainActor.assumeIsolated { NSApp.windows.contains { $0.isVisible && $0.canBecomeMain } } }
+        AppLauncher.open(applicationURL, arguments: windowOpen ? [] : ["--menubar"], newInstance: true, background: !windowOpen)
         exit(0)
     }
 }
 
 @MainActor
-private final class SetupDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
+private final class SetupDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, NSMenuDelegate {
     private let model: SetupModel
+    private let showWindowAtLaunch: Bool
     private var window: NSWindow?
+    private var statusItem: NSStatusItem?
+    private var statusLine: NSMenuItem?
+    private var observers: Set<AnyCancellable> = []
 
-    init(paths: DataPaths, applicationURL: URL) throws {
+    init(paths: DataPaths, applicationURL: URL, showWindowAtLaunch: Bool) throws {
         model = try SetupModel(paths: paths, applicationURL: applicationURL)
+        self.showWindowAtLaunch = showWindowAtLaunch
         super.init()
     }
     func applicationDidFinishLaunching(_ notification: Notification) {
         let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 660, height: 780), styleMask: [.titled, .closable, .miniaturizable, .resizable], backing: .buffered, defer: false)
-        window.title = "AMCP Setup"
-        window.contentViewController = NSHostingController(rootView: SetupView(model: model))
+        window.title = "AMCP Settings"
+        window.contentViewController = NSHostingController(rootView: SetupView(model: model, quit: { [weak self] in self?.quitEverything() }))
         window.contentMinSize = NSSize(width: 620, height: 680)
         window.isReleasedWhenClosed = false
         window.setFrameAutosaveName("AMCPSetup")
         window.center()
         self.window = window
         buildMenu()
-        showWindow()
+        model.$settings.map(\.showInMenuBar).removeDuplicates().sink { [weak self] in self?.showStatusItem($0) }.store(in: &observers)
+        model.$serviceRunning.sink { [weak self] in self?.statusLine?.title = $0 ? "Service running" : "Service not running" }.store(in: &observers)
+        if showWindowAtLaunch { showWindow() }
         // Status checks never prompt for consent. A stopped service starts here, so no manual step is needed after an install.
         Task { await model.startServiceIfStopped() }
     }
-    func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { false }
+    private func showStatusItem(_ visible: Bool) {
+        if visible, statusItem == nil {
+            let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
+            item.button?.image = NSImage(systemSymbolName: "app.connected.to.app.below.fill", accessibilityDescription: "AMCP")
+            let menu = NSMenu()
+            menu.delegate = self
+            statusLine = menu.addItem(withTitle: model.serviceRunning ? "Service running" : "Service not running", action: nil, keyEquivalent: "")
+            menu.addItem(.separator())
+            menu.addItem(withTitle: "Settings…", action: #selector(showWindow), keyEquivalent: "").target = self
+            menu.addItem(.separator())
+            menu.addItem(withTitle: "Quit AMCP", action: #selector(quitEverything), keyEquivalent: "").target = self
+            item.menu = menu
+            statusItem = item
+        } else if !visible, let item = statusItem {
+            NSStatusBar.system.removeStatusItem(item)
+            statusItem = nil; statusLine = nil
+        }
+    }
+    func menuWillOpen(_ menu: NSMenu) { Task { await model.checkAccess() } }
+    /// Stops the service, then the app. Closing the window never does this.
+    @objc private func quitEverything() {
+        Task {
+            await model.stopService()
+            if model.error == nil { NSApp.terminate(nil) } else { showWindow() }
+        }
+    }
+    // Without the menu bar item a closed window leaves nothing to click, so the app process ends. The service keeps running.
+    func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { !model.settings.showInMenuBar }
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool { showWindow(); return true }
     @objc private func showWindow() { window?.makeKeyAndOrderFront(nil); NSApp.activate() }
     @objc private func saveSelections() { Task { await model.save() } }
@@ -112,7 +168,7 @@ private final class SetupDelegate: NSObject, NSApplicationDelegate, NSMenuItemVa
         hideOthers.keyEquivalentModifierMask = [.command, .option]; app.addItem(hideOthers)
         add("Show All", #selector(NSApplication.unhideAllApplications(_:)), "", to: app)
         app.addItem(.separator())
-        add("Quit AMCP", #selector(NSApplication.terminate(_:)), "q", to: app)
+        add("Quit AMCP", #selector(quitEverything), "q", to: app, owner: self)
         add("Close", #selector(NSWindow.performClose(_:)), "w", to: submenu("File"))
         let edit = submenu("Edit")
         add("Copy", #selector(NSText.copy(_:)), "c", to: edit)
@@ -133,7 +189,7 @@ private final class SetupDelegate: NSObject, NSApplicationDelegate, NSMenuItemVa
         add("Minimize", #selector(NSWindow.performMiniaturize(_:)), "m", to: windows)
         add("Zoom", #selector(NSWindow.performZoom(_:)), "", to: windows)
         windows.addItem(.separator())
-        add("AMCP Setup", #selector(showWindow), "", to: windows, owner: self)
+        add("AMCP Settings", #selector(showWindow), "", to: windows, owner: self)
         let help = submenu("Help")
         add("AMCP Setup Help", #selector(showHelp), "?", to: help, owner: self)
         NSApp.helpMenu = help

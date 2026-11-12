@@ -41,10 +41,12 @@ struct CLI {
         case ["serve", "--stdio", "--in-process"]:
             try await MCPService.serve(application: Application(paths: paths))
         case ["install-agent"]:
-            try AgentInstallation.install(executable: directory.appendingPathComponent("amcpd"), paths: paths)
+            // Replaces a leftover registration, and follows the "start at login" setting.
+            let settings = (try? AppSettings.load(from: paths.settings)) ?? AppSettings()
+            try AgentInstallation.replace(executable: directory.appendingPathComponent("amcpd"), paths: paths, startAtLogin: settings.startAtLogin)
             print("Installed \(AgentInstallation.label)")
         case ["uninstall-agent"]:
-            try AgentInstallation.uninstall()
+            try AgentInstallation.uninstall(paths: paths)
             print("Uninstalled \(AgentInstallation.label)")
         case ["doctor"]:
             if let result = try DaemonClient.call(tool: "amcp_status", socket: paths.socket) { print(try result.encoded()) }

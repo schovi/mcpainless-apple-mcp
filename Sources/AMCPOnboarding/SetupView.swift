@@ -3,6 +3,7 @@ import AMCPCore
 
 struct SetupView: View {
     @ObservedObject var model: SetupModel
+    var quit: () -> Void = {}
 
     var body: some View {
         VStack(spacing: 0) {
@@ -56,9 +57,27 @@ struct SetupView: View {
                                       request: { await model.requestContacts() }, settings: .contacts)
                     }
                 }
+                Section("General") {
+                    Toggle(isOn: Binding(get: { model.settings.startAtLogin }, set: { value in Task { await model.setStartAtLogin(value) } })) {
+                        Text("Start at login")
+                        Text("The service starts when you log in. Off: it starts when you open AMCP.").font(.callout).foregroundStyle(.secondary)
+                    }
+                    Toggle(isOn: Binding(get: { model.settings.showInMenuBar }, set: { model.setShowInMenuBar($0) })) {
+                        Text("Show in menu bar")
+                        Text("AMCP has no Dock icon. Without the menu bar item, open AMCP from Applications to see this window.").font(.callout).foregroundStyle(.secondary)
+                    }
+                    HStack {
+                        VStack(alignment: .leading, spacing: 4) {
+                            Text("Quit AMCP")
+                            Text("Stops the service too. MCP clients have no access until you open AMCP again.").font(.callout).foregroundStyle(.secondary)
+                        }
+                        Spacer()
+                        Button("Quit AMCP") { quit() }.fixedSize()
+                    }
+                }
                 Section("Background service") {
                     Label(model.serviceRunning ? "Background service running" : "Background service not checked or not running", systemImage: model.serviceRunning ? "checkmark.circle" : "info.circle")
-                    Text("Start the service so MCP uses this app’s permissions. Restart it after changing macOS permissions.")
+                    Text("The service gives MCP clients this app’s permissions. It starts when you open AMCP.")
                         .foregroundStyle(.secondary)
                     HStack {
                         Button("Start or Restart Service") { Task { await model.startService() } }
@@ -67,7 +86,7 @@ struct SetupView: View {
                             .keyboardShortcut("r", modifiers: .command)
                             .disabled(model.hasUnsavedChanges)
                     }
-                    Text("Restarting disconnects MCP sessions. Closing or quitting setup keeps the service running.").font(.callout).foregroundStyle(.secondary)
+                    Text("Closing this window keeps the service running. MCP sessions survive a restart.").font(.callout).foregroundStyle(.secondary)
                 }
             }
             .formStyle(.grouped)

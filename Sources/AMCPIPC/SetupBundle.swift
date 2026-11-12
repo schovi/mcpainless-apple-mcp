@@ -27,6 +27,7 @@ public enum SetupBundle {
             if current?.object(forInfoDictionaryKey: "NSRemindersFullAccessUsageDescription") as? String == remindersUsage
                 && current?.object(forInfoDictionaryKey: "NSContactsUsageDescription") as? String == contactsUsage
                 && current?.object(forInfoDictionaryKey: "NSAppleEventsUsageDescription") as? String == messagesUsage
+                && current?.object(forInfoDictionaryKey: "LSUIElement") as? Bool == true
                 && executables.allSatisfy({ name in
                 manager.contentsEqual(atPath: sourceDirectory.appendingPathComponent(name).path, andPath: currentDirectory.appendingPathComponent(name).path)
             }) { return destination }
@@ -46,6 +47,8 @@ public enum SetupBundle {
             "CFBundleExecutable": "amcpd", "CFBundlePackageType": "APPL", "CFBundleVersion": "1",
             "CFBundleShortVersionString": "0.1.0", "LSMinimumSystemVersion": "14.0",
             "NSPrincipalClass": "NSApplication", "NSHighResolutionCapable": true,
+            // No Dock icon. The window and the menu bar item are the app's whole surface.
+            "LSUIElement": true,
             "NSRemindersFullAccessUsageDescription": remindersUsage,
             "NSContactsUsageDescription": contactsUsage,
             "NSAppleEventsUsageDescription": messagesUsage,

@@ -31,6 +31,16 @@ Saving selections, checking status and starting the service never request consen
 Only clicking **Request Access…** invokes the Reminders consent API.
 If macOS already denied access, use **Open Settings…** in the Reminders card to change that choice.
 
+## General settings
+
+AMCP has no Dock icon. Open it from Applications; opening it again shows the window.
+
+- **Start at login.** On: the service starts when you log in. Off: it starts when you open AMCP.
+- **Show in menu bar.** Adds a menu bar item with the service state, Settings and Quit. Off: closing the window ends the app process, and the service keeps running.
+- **Quit AMCP.** Stops the service and the app. MCP clients get an error until you open AMCP again.
+
+These switches apply at once. They do not need **Save Selections**.
+
 ## Sending messages
 
 Enable **Allow sending messages** in the Messages card, save, then click **Request Access…** next to Control of Messages.

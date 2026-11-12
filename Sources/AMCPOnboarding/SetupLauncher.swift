@@ -7,7 +7,7 @@ public enum SetupLauncher {
     public static func open(sourceDirectory: URL, paths: DataPaths) async throws {
         let destination = paths.root.appendingPathComponent("AMCP.app")
         let existing = NSRunningApplication.runningApplications(withBundleIdentifier: SetupBundle.identifier).first(where: {
-            $0.activationPolicy == .regular && $0.isFinishedLaunching && $0.bundleURL?.standardizedFileURL.path == destination.standardizedFileURL.path
+            $0.activationPolicy != .prohibited && $0.isFinishedLaunching && $0.bundleURL?.standardizedFileURL.path == destination.standardizedFileURL.path
         })
         let application: URL
         if existing != nil { application = destination }
