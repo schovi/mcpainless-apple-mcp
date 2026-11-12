@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0"><dict>
+<key>Label</key><string>cz.schovi.amcp</string>
+<key>ProgramArguments</key><array><string>AMCP_INSTALL_BIN/amcpd</string></array>
+<key>RunAtLoad</key><true/>
+<key>KeepAlive</key><true/>
+<key>ProcessType</key><string>Background</string>
+<key>Umask</key><integer>63</integer>
+<key>EnvironmentVariables</key><dict>
+<key>AMCP_DATA_DIR</key><string>AMCP_DATA_DIRECTORY</string>
+<key>AMCP_SOCKET_PATH</key><string>AMCP_DATA_DIRECTORY/amcpd.sock</string>
+</dict>
+<key>StandardOutPath</key><string>AMCP_DATA_DIRECTORY/amcpd.log</string>
+<key>StandardErrorPath</key><string>AMCP_DATA_DIRECTORY/amcpd.log</string>
+</dict></plist>

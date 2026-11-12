@@ -7,7 +7,7 @@ import Testing
     let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
     let process = Process()
     process.executableURL = root.appendingPathComponent(".build/debug/amcp")
-    process.arguments = ["serve", "--stdio"]
+    process.arguments = ["serve", "--stdio", "--in-process"]
     process.environment = ProcessInfo.processInfo.environment.merging([
         "AMCP_DATA_DIR": directory.path,
         "AMCP_MESSAGES_DB": fixture("chat.db").path,

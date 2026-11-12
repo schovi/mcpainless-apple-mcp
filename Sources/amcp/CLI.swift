@@ -1,10 +1,13 @@
 import Foundation
 import AMCPServer
 import AMCPCore
+import AMCPIPC
+import Darwin
 
 @main
 struct CLI {
     static func main() async {
+        signal(SIGPIPE, SIG_IGN)
         do { try await run(Array(CommandLine.arguments.dropFirst())) }
         catch {
             FileHandle.standardError.write(Data("amcp: \(error.localizedDescription)\n".utf8))
@@ -13,12 +16,47 @@ struct CLI {
     }
     static func run(_ arguments: [String]) async throws {
         let paths = DataPaths()
+        let directory = Bundle.main.executableURL!.deletingLastPathComponent()
         switch arguments {
         case ["serve", "--stdio"]:
+            if let descriptor = try LocalSocket.connect(path: paths.socket.path) {
+                defer { close(descriptor) }
+                try await Task.detached { try LocalSocket.relay(descriptor) }.value
+            } else {
+                FileHandle.standardError.write(Data("amcp: daemon unavailable; using in-process permissions\n".utf8))
+                try await MCPService.serve(application: Application(paths: paths))
+            }
+        case ["serve", "--stdio", "--in-process"]:
             try await MCPService.serve(application: Application(paths: paths))
+        case ["install-agent"]:
+            try AgentInstallation.install(executable: directory.appendingPathComponent("amcpd"), paths: paths)
+            print("Installed \(AgentInstallation.label)")
+        case ["uninstall-agent"]:
+            try AgentInstallation.uninstall()
+            print("Uninstalled \(AgentInstallation.label)")
         case ["doctor"]:
-            let application = await Application(paths: paths)
-            print(try await application.doctor().encoded())
+            if let result = try DaemonClient.call(tool: "amcp_status", socket: paths.socket) { print(try result.encoded()) }
+            else { print(try await Application(paths: paths).doctor().encoded()) }
+        case ["doctor", "--in-process"]:
+            print(try await Application(paths: paths).doctor().encoded())
+        case ["doctor", "--helpers"]:
+            print(try await Application(paths: paths, helperDirectory: directory).doctor().encoded())
+        case ["live-smoke"]:
+            var results: [String: JSON] = [:]
+            if let descriptor = try LocalSocket.connect(path: paths.socket.path) {
+                close(descriptor)
+                for tool in ["reminders_lists", "notes_folders", "messages_chats"] {
+                    do {
+                        guard let result = try DaemonClient.call(tool: tool, socket: paths.socket) else { throw AMCPError.unavailable("Daemon disappeared during probe") }
+                        results[tool] = try HelperProtocol.count(result, tool: tool)
+                    } catch { results[tool] = .object(["status": .string("Access unavailable; check doctor")]) }
+                }
+                print(try JSON.object(results).encoded())
+            } else { print(try await Application(paths: paths).liveSmoke().encoded()) }
+        case ["live-smoke", "--helpers"]:
+            print(try await Application(paths: paths, helperDirectory: directory).liveSmoke().encoded())
+        case ["live-smoke", "--in-process"]:
+            print(try await Application(paths: paths).liveSmoke().encoded())
         case ["doctor", "--mcp-config", "claude"]:
             print(try JSON.object(["mcpServers": .object(["amcp": .object([
                 "command": .string(URL(fileURLWithPath: CommandLine.arguments[0]).standardizedFileURL.path),
@@ -37,8 +75,11 @@ struct CLI {
             print("\(domain.rawValue): \(mode.rawValue)")
         case [], ["help"], ["--help"]:
             print("""
-                amcp serve --stdio
-                amcp doctor [--mcp-config claude]
+                amcp serve --stdio [--in-process]
+                amcp install-agent
+                amcp uninstall-agent
+                amcp live-smoke [--in-process|--helpers]
+                amcp doctor [--in-process|--helpers|--mcp-config claude]
                 amcp config [<reminders|notes|messages> <off|read|write>]
                 Write mode enables Reminders create, update and complete. Notes and Messages remain read-only.
                 """)

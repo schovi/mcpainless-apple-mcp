@@ -72,6 +72,7 @@ public struct DataPaths: Sendable {
         self.messages = messages ?? environment["AMCP_MESSAGES_DB"].map { URL(fileURLWithPath: $0) } ?? home.appendingPathComponent("Library/Messages/chat.db")
         self.notes = notes ?? environment["AMCP_NOTES_DB"].map { URL(fileURLWithPath: $0) } ?? home.appendingPathComponent("Library/Group Containers/group.com.apple.notes/NoteStore.sqlite")
     }
+    public var socket: URL { ProcessInfo.processInfo.environment["AMCP_SOCKET_PATH"].map { URL(fileURLWithPath: $0) } ?? root.appendingPathComponent("amcpd.sock") }
     public var policy: URL { root.appendingPathComponent("policy.json") }
     public var audit: URL { root.appendingPathComponent("audit.jsonl") }
 }

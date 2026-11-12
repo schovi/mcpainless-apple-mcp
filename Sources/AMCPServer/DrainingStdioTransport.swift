@@ -4,14 +4,15 @@ import MCP
 // The SDK dispatches requests in child tasks. Keep its input stream open until their replies reach stdout.
 actor DrainingStdioTransport: Transport {
     nonisolated let logger = StdioTransport().logger
-    private let base = StdioTransport()
+    private let base: StdioTransport
     private let stream: AsyncThrowingStream<Data, any Error>
     private let continuation: AsyncThrowingStream<Data, any Error>.Continuation
     private var pendingResponses = 0
     private var inputEnded = false
     private var reader: Task<Void, Never>?
 
-    init() {
+    init(input: Int32 = 0, output: Int32 = 1) {
+        base = StdioTransport(input: .init(rawValue: input), output: .init(rawValue: output))
         (stream, continuation) = AsyncThrowingStream.makeStream()
     }
     func connect() async throws {
