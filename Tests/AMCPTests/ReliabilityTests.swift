@@ -3,6 +3,7 @@ import Testing
 import CSQLite
 @testable import AMCPCore
 import AMCPServer
+import AMCPIPC
 
 private func execute(_ sql: String, at url: URL) {
     var database: OpaquePointer?
@@ -87,4 +88,16 @@ private func execute(_ sql: String, at url: URL) {
         Issue.record("A stuck helper must fail the call")
     } catch AMCPError.unavailable(let message) { #expect(message.contains("timed out")) }
     #expect(Date().timeIntervalSince(started) < 10)
+}
+
+@Test func refusedConnectionIsRetriedBeforeTheDaemonCountsAsAbsent() throws {
+    // /tmp keeps the path under the 103-byte socket limit.
+    let path = "/tmp/amcp-refused-\(UUID().uuidString.prefix(8)).sock"
+    defer { unlink(path) }
+    let listener = try LocalSocket.listen(path: path)
+    close(listener) // The socket file stays; connections are now refused, as with a full accept queue.
+    let started = Date()
+    #expect(try LocalSocket.connect(path: path, refusedRetries: 4) == nil)
+    #expect(Date().timeIntervalSince(started) >= 0.2)
+    #expect(try LocalSocket.connect(path: path) == nil)
 }

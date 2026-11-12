@@ -11,6 +11,8 @@ public enum AgentInstallation {
         var variables = ["AMCP_DATA_DIR": paths.root.path, "AMCP_SOCKET_PATH": paths.socket.path]
         for key in ["AMCP_MESSAGES_DB", "AMCP_NOTES_DB"] { if let value = environment[key] { variables[key] = value } }
         return [
+            // Login Items shows the job under the app instead of an unnamed background item.
+            "AssociatedBundleIdentifiers": [SetupBundle.identifier],
             "Label": label, "ProgramArguments": [executable.path, "--daemon"], "RunAtLoad": true, "KeepAlive": true,
             "ProcessType": "Background", "EnvironmentVariables": variables,
             "StandardErrorPath": paths.root.appendingPathComponent("amcpd.log").path,

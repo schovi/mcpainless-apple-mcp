@@ -36,8 +36,18 @@ struct Daemon {
             guard CommandLine.arguments.count == 1 || Array(CommandLine.arguments.dropFirst()) == ["--daemon"] else { throw AMCPError.invalid("Usage: amcpd [--daemon|--probe|--setup]") }
             let listener = try LocalSocket.listen(path: paths.socket.path)
             defer { close(listener); unlink(paths.socket.path) }
+            SQLiteSnapshot.removeStaleCopies()
+            var failures = 0
             while true {
-                let connection = try await Task.detached { try LocalSocket.accept(listener) }.value
+                let connection: Int32
+                do { connection = try await Task.detached { try LocalSocket.accept(listener) }.value; failures = 0 }
+                catch {
+                    // One rejected client or a transient accept error must not drop every other session.
+                    failures += 1
+                    guard failures < 50 else { throw error }
+                    try? await Task.sleep(for: .milliseconds(100))
+                    continue
+                }
                 Task.detached {
                     defer { close(connection) }
                     let application = await Application(paths: paths, helperDirectory: directory)

@@ -59,7 +59,7 @@ A log failure after a Reminders save cannot roll back that save; check the remin
 Readers copy the database and existing `-wal`/`-shm` files into a random mode-0700 directory.
 Files use mode 0600. Source metadata must remain unchanged during copying.
 Readers open only that copy with `SQLITE_OPEN_READONLY`, enable `query_only`, and run `quick_check`.
-A moving or invalid copy fails; the caller can retry. Cleanup removes temporary files on normal completion.
+A copy that overlaps a write is retaken up to five times; an invalid copy fails as unavailable, never as an unsupported schema. Cleanup removes temporary files on normal completion.
 An abrupt process termination can leave copies behind; this build provides no crash cleanup or secure erasure.
 These checks reduce copy races; they do not create an atomic snapshot of a running application's files.
 

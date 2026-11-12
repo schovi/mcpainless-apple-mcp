@@ -23,20 +23,26 @@ public enum LocalSocket {
         var group: gid_t = 0
         guard getpeereid(descriptor, &user, &group) == 0, user == geteuid() else { throw AMCPError.denied("Socket peer UID mismatch") }
     }
-    public static func connect(path: String) throws -> Int32? {
-        let descriptor = socket(AF_UNIX, SOCK_STREAM, 0)
-        guard descriptor >= 0 else { throw AMCPError.unavailable("Cannot create Unix socket") }
-        _ = fcntl(descriptor, F_SETFD, FD_CLOEXEC)
-        var succeeded = false
-        defer { if !succeeded { close(descriptor) } }
-        let status = try withAddress(path) { Darwin.connect(descriptor, $0, $1) }
-        if status != 0 {
-            if errno == ENOENT || errno == ECONNREFUSED { return nil }
-            throw AMCPError.denied("Cannot connect to daemon socket")
+    /// Returns nil when no daemon listens. A full accept queue refuses connections like a dead socket does,
+    /// so callers that expect a running daemon pass `refusedRetries` before they treat it as absent.
+    public static func connect(path: String, refusedRetries: Int = 0) throws -> Int32? {
+        for attempt in 0...refusedRetries {
+            let descriptor = socket(AF_UNIX, SOCK_STREAM, 0)
+            guard descriptor >= 0 else { throw AMCPError.unavailable("Cannot create Unix socket") }
+            _ = fcntl(descriptor, F_SETFD, FD_CLOEXEC)
+            var succeeded = false
+            defer { if !succeeded { close(descriptor) } }
+            let code: Int32 = try withAddress(path) { Darwin.connect(descriptor, $0, $1) == 0 ? 0 : errno }
+            if code == 0 {
+                try verifyPeer(descriptor)
+                succeeded = true
+                return descriptor
+            }
+            if code == ENOENT { return nil }
+            guard code == ECONNREFUSED else { throw AMCPError.denied("Cannot connect to daemon socket") }
+            if attempt < refusedRetries { Thread.sleep(forTimeInterval: 0.05) }
         }
-        try verifyPeer(descriptor)
-        succeeded = true
-        return descriptor
+        return nil
     }
     public static func listen(path: String) throws -> Int32 {
         var metadata = stat()
@@ -51,12 +57,13 @@ public enum LocalSocket {
         var succeeded = false
         defer { if !succeeded { close(descriptor) } }
         guard try withAddress(path, { Darwin.bind(descriptor, $0, $1) }) == 0,
-              chmod(path, 0o600) == 0, Darwin.listen(descriptor, 16) == 0 else { throw AMCPError.unavailable("Cannot bind private daemon socket") }
+              chmod(path, 0o600) == 0, Darwin.listen(descriptor, SOMAXCONN) == 0 else { throw AMCPError.unavailable("Cannot bind private daemon socket") }
         succeeded = true
         return descriptor
     }
     public static func accept(_ listener: Int32) throws -> Int32 {
-        let descriptor = Darwin.accept(listener, nil, nil)
+        var descriptor: Int32
+        repeat { descriptor = Darwin.accept(listener, nil, nil) } while descriptor < 0 && errno == EINTR
         guard descriptor >= 0 else { throw AMCPError.unavailable("Cannot accept local client") }
         _ = fcntl(descriptor, F_SETFD, FD_CLOEXEC)
         do { try verifyPeer(descriptor); return descriptor }

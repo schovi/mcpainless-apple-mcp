@@ -24,7 +24,7 @@ struct CLI {
         case ["setup", "--prepare"]:
             print(try SetupBundle.prepare(sourceDirectory: directory, paths: paths).path)
         case ["serve", "--stdio"]:
-            if let descriptor = try LocalSocket.connect(path: paths.socket.path) {
+            if let descriptor = try LocalSocket.connect(path: paths.socket.path, refusedRetries: 10) {
                 defer { close(descriptor) }
                 try await Task.detached { try LocalSocket.relay(descriptor) }.value
             } else {

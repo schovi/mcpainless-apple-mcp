@@ -36,6 +36,7 @@ import AMCPIPC
     #expect(properties["ProgramArguments"] as? [String] == ["/tmp/amcp-plist/amcpd", "--daemon"])
     #expect(properties["Umask"] as? Int == 0o077)
     #expect(properties["KeepAlive"] as? Bool == true)
+    #expect(properties["AssociatedBundleIdentifiers"] as? [String] == ["cz.schovi.amcp"])
 }
 
 @Test func daemonServesIsolatedClientsAndHelperCounts() async throws {
@@ -66,6 +67,8 @@ import AMCPIPC
     }
     #expect(ready)
     guard ready else { return }
+    // A burst of clients that connect and vanish must not stop the accept loop or make the daemon look absent.
+    for _ in 0..<40 { if let descriptor = try LocalSocket.connect(path: socket.path, refusedRetries: 10) { close(descriptor) } }
     try await withThrowingTaskGroup(of: Void.self) { group in
         for _ in 0..<3 {
             group.addTask {

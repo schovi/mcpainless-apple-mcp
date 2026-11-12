@@ -98,12 +98,13 @@ Each decision states the choice, the rejected option, and the reason. Decisions 
 
 Each phase ends in a state the tests can assert. One commit per numbered item.
 
-### Phase 0. Zero-regret plumbing (this change set)
+### Phase 0. Zero-regret plumbing (done, 53 tests pass)
 
 1. `Sources/AMCPCore/SQLiteSnapshot.swift`: retry the copy up to 5 times with backoff when the source changes. Report `unsupported` only for a missing table or column.
 2. `Sources/AMCPServer/BackendBridge.swift`: 30 s deadline. Kill the helper and return `unavailable("... timed out")`.
 3. `Sources/amcpd/Daemon.swift`: a failed `accept` skips one connection. The daemon keeps running. Remove stale `amcp-*` copies at start.
 4. `Sources/AMCPIPC/AgentInstallation.swift`: add `AssociatedBundleIdentifiers` so Login Items shows AMCP, not an unnamed job.
+5. `Sources/AMCPIPC/LocalSocket.swift`: listen backlog 16 becomes `SOMAXCONN`. Clients retry a refused connection for 0.5 s. Found by the new burst test: 20 quick connections filled the queue, and a busy daemon looked like a missing daemon.
 
 ### Phase 1. Measure, then make sessions survive
 

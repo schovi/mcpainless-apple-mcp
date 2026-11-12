@@ -4,7 +4,7 @@ import AMCPCore
 
 public enum DaemonClient {
     public static func call(tool: String, socket: URL) throws -> JSON? {
-        guard let descriptor = try LocalSocket.connect(path: socket.path) else { return nil }
+        guard let descriptor = try LocalSocket.connect(path: socket.path, refusedRetries: 10) else { return nil }
         defer { close(descriptor) }
         var timeout = timeval(tv_sec: 30, tv_usec: 0)
         setsockopt(descriptor, SOL_SOCKET, SO_RCVTIMEO, &timeout, socklen_t(MemoryLayout<timeval>.size))
