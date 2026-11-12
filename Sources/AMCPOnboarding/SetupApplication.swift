@@ -1,6 +1,7 @@
 import AppKit
 import SwiftUI
 import AMCPCore
+import AMCPIPC
 
 @MainActor
 public enum SetupApplication {
@@ -18,7 +19,20 @@ public enum SetupApplication {
             return
         }
         application.delegate = delegate
+        ExecutableWatch.start { relaunchAfterUpdate(applicationURL) }
         withExtendedLifetime(delegate) { application.run() }
+    }
+    /// An update replaced this app while its window was open. The old process fails every permission check, so the new app takes over.
+    private nonisolated static func relaunchAfterUpdate(_ applicationURL: URL) {
+        let executable = applicationURL.appendingPathComponent("Contents/MacOS/amcpd").path
+        // The installer moves the new bundle into place a moment after it removes the old one.
+        for _ in 0..<50 where !FileManager.default.isExecutableFile(atPath: executable) { Thread.sleep(forTimeInterval: 0.2) }
+        let open = Process()
+        open.executableURL = URL(fileURLWithPath: "/usr/bin/open")
+        open.arguments = ["-n", applicationURL.path] + ProcessInfo.processInfo.environment.filter { $0.key.hasPrefix("AMCP_") }.flatMap { ["--env", "\($0.key)=\($0.value)"] }
+        try? open.run()
+        open.waitUntilExit()
+        exit(0)
     }
 }
 

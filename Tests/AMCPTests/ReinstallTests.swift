@@ -1,7 +1,7 @@
 import Foundation
 import Testing
 
-@Test func reinstallRunsStopBuildInstallInOrder() throws {
+@Test func reinstallRunsBuildStopInstallStartInOrder() throws {
     let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
     let process = Process()
     process.executableURL = URL(fileURLWithPath: "/usr/bin/make")
@@ -16,7 +16,9 @@ import Testing
     let stop = try #require(text.range(of: "reinstall.py stop"))
     let build = try #require(text.range(of: "swift build -c release"))
     let install = try #require(text.range(of: "reinstall.py install --applications-dir \"/Applications\""))
-    #expect(stop.lowerBound < build.lowerBound && build.lowerBound < install.lowerBound)
+    let start = try #require(text.range(of: "amcp\" install-agent"))
+    // Stop comes after the build, so the old app is down only for the swap, and the service is running again at the end.
+    #expect(build.lowerBound < stop.lowerBound && stop.lowerBound < install.lowerBound && install.lowerBound < start.lowerBound)
 }
 
 @Test func installerRefusesUnrelatedApplication() throws {

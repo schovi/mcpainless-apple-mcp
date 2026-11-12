@@ -97,7 +97,7 @@ def install(applications_directory, identity):
             if staging.exists():
                 shutil.rmtree(staging)
     print(f'Installed {destination}')
-    print(f'Open {destination}, then use Start or Restart Service when ready.')
+    print('make reinstall starts the service next. After a bare install, open the app to start it.')
 
 
 def main():

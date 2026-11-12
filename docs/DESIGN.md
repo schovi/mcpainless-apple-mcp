@@ -35,6 +35,9 @@ A read that loses its connection is sent again once. A write is not; its error s
 With the daemon down, `tools/list` comes from the policy file, so the session works once the daemon is back.
 `--in-process` explicitly selects the original mode.
 The setup window starts a stopped service when it opens, and shows Ready only while the service runs.
+macOS identifies a process by its executable on disk. After an install replaces that file, the old process fails every permission check.
+The daemon therefore checks its executable every 2 seconds and exits when it changed; launchd starts the new build.
+The setup window does the same and reopens the new app. `make reinstall` builds first, stops, swaps the bundle, then starts the service.
 The socket uses mode 0600 inside a private directory. Both peers verify the same UID with `getpeereid`.
 A per-root file lock prevents competing daemons. Each connection owns a separate MCP session.
 The transport drains pending responses after stdin closes.

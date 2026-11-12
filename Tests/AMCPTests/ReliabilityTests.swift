@@ -114,3 +114,48 @@ private func execute(_ sql: String, at url: URL) {
     ]
     #expect(keys.sorted().map(\.identifier) == ["due-soon", "due-later", "undated-new", "undated-old", "done"])
 }
+
+@Test func executableIdentityChangesWhenTheFileIsReplaced() throws {
+    let directory = try temporaryDirectory()
+    defer { try? FileManager.default.removeItem(at: directory) }
+    let file = directory.appendingPathComponent("binary"), next = directory.appendingPathComponent("next")
+    try Data("old".utf8).write(to: file)
+    let original = try #require(ExecutableIdentity(path: file.path))
+    #expect(ExecutableIdentity(path: file.path) == original)
+    try Data("new".utf8).write(to: next)
+    #expect(rename(next.path, file.path) == 0)
+    #expect(ExecutableIdentity(path: file.path) != original)
+    try FileManager.default.removeItem(at: file)
+    #expect(ExecutableIdentity(path: file.path) == nil)
+}
+
+@Test func daemonExitsWhenAnUpdateReplacesItsExecutable() async throws {
+    let directory = URL(fileURLWithPath: "/tmp/amcp-watch-\(UUID().uuidString.prefix(8))")
+    try privateDirectory(directory)
+    defer { try? FileManager.default.removeItem(at: directory) }
+    let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+    let built = root.appendingPathComponent(".build/debug/amcpd"), installed = directory.appendingPathComponent("amcpd")
+    try FileManager.default.copyItem(at: built, to: installed)
+    let socket = directory.appendingPathComponent("amcpd.sock")
+    let daemon = Process()
+    daemon.executableURL = installed
+    daemon.arguments = ["--daemon"]
+    daemon.environment = ProcessInfo.processInfo.environment.merging(["AMCP_DATA_DIR": directory.path, "AMCP_SOCKET_PATH": socket.path]) { _, value in value }
+    daemon.standardOutput = FileHandle.nullDevice
+    daemon.standardError = FileHandle.nullDevice
+    try daemon.run()
+    defer { if daemon.isRunning { daemon.terminate() } }
+    var ready = false
+    for _ in 0..<200 where !ready {
+        if let descriptor = try LocalSocket.connect(path: socket.path) { close(descriptor); ready = true }
+        else { try await Task.sleep(for: .milliseconds(20)) }
+    }
+    #expect(ready)
+    // What an install does: a new file takes the old path.
+    let update = directory.appendingPathComponent("amcpd.new")
+    try FileManager.default.copyItem(at: built, to: update)
+    #expect(rename(update.path, installed.path) == 0)
+    for _ in 0..<80 where daemon.isRunning { try await Task.sleep(for: .milliseconds(100)) }
+    #expect(!daemon.isRunning)
+    #expect(daemon.terminationStatus == 0)
+}

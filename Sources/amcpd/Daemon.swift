@@ -38,6 +38,11 @@ struct Daemon {
             let listener = try LocalSocket.listen(path: paths.socket.path)
             defer { close(listener); unlink(paths.socket.path) }
             SQLiteSnapshot.removeStaleCopies()
+            // launchd restarts the service from the updated executable; clients keep their sessions and retry.
+            ExecutableWatch.start {
+                FileHandle.standardError.write(Data("amcpd: executable replaced by an update; restarting\n".utf8))
+                exit(0)
+            }
             var failures = 0
             while true {
                 let connection: Int32

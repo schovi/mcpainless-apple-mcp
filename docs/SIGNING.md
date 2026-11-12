@@ -67,7 +67,7 @@ Source: Apple TN3127, "Inside Code Signing: Requirements".
    2. Click **Request Access…** for Reminders and for Contacts.
    3. In the Notes or Messages card, click **Open Settings…** next to Full Disk Access. Add `/Applications/AMCP.app` and enable it.
    4. For sending: enable **Allow sending messages**, save, click **Request Access…** next to Control of Messages.
-   5. Click **Start or Restart Service**, then **Check Access**.
+   5. Click **Check Access**. `make reinstall` already started the service.
 
 The Login Items entry "AMCP" needs no cleanup. It points to the same agent label and team, and the new install reuses it.
 

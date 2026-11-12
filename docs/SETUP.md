@@ -16,7 +16,7 @@ On workhorse, view its desktop through Screen Sharing before starting setup.
 1. Select Reminders, Notes, Messages or Contacts. Every app is optional.
 2. Click **Save Selections**. Disabled domains disappear from the MCP tool list.
 3. Each app has its own card with its switch, options and macOS permission. Use **Request Access…** or **Open Settings…** in that card.
-4. Click **Start or Restart Service**, then **Check Access**.
+4. The service starts when the window opens. Click **Check Access** after you change a macOS permission.
 5. Close or quit setup when finished. The background service keeps running.
 
 Reminders changes stay disabled unless you enable **Allow changes to Reminders** and save.

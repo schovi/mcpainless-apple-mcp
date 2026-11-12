@@ -17,13 +17,14 @@ make reinstall
 open /Applications/AMCP.app
 ```
 
-`reinstall` stops AMCP and removes its login agent, builds a release, then replaces `/Applications/AMCP.app`.
-It retains policy and audit logs. Use **Start or Restart Service** in the installed app when ready.
+`reinstall` builds a release, stops AMCP, replaces `/Applications/AMCP.app`, then starts the service again.
+It retains policy and audit logs. Opening the app also starts a stopped service.
+A service or setup window that is still running when its executable is replaced restarts itself from the new build.
 The installer does not open GUI or consent dialogs. `/Applications` must be writable by your user.
 
 `amcp setup` opens a native window to select domains, save policy, request Reminders access and open privacy settings.
 Running `amcp` without arguments opens the same window. Every domain is optional.
-Use **Start or Restart Service** in setup so the daemon runs from the same app bundle.
+Setup starts the service from its own app bundle when the window opens. **Start or Restart Service** restarts it by hand.
 See [setup instructions](docs/SETUP.md), including preparation without opening a window.
 
 `serve --stdio` holds the MCP session and sends each request to the daemon over its private Unix socket, one short connection per request.
