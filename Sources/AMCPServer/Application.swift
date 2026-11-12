@@ -10,8 +10,8 @@ public actor Application {
     private let audit: AuditLog
     private let bridge: BackendBridge?
     private let reminders: RemindersBackend
-    public init(paths: DataPaths = DataPaths(), helperDirectory: URL? = nil) async {
-        bridge = helperDirectory.map { BackendBridge(directory: $0, paths: paths) }
+    public init(paths: DataPaths = DataPaths(), helperDirectory: URL? = nil, helperDeadline: TimeInterval = 30) async {
+        bridge = helperDirectory.map { BackendBridge(directory: $0, paths: paths, deadline: helperDeadline) }
         self.paths = paths
         audit = AuditLog(url: paths.audit)
         reminders = await RemindersBackend()

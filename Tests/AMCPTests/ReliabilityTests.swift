@@ -73,3 +73,18 @@ private func execute(_ sql: String, at url: URL) {
     #expect(FileManager.default.fileExists(atPath: active.path))
     #expect(FileManager.default.fileExists(atPath: unrelated.path))
 }
+
+@Test func stuckHelperIsKilledAtTheDeadline() async throws {
+    let directory = try temporaryDirectory()
+    defer { try? FileManager.default.removeItem(at: directory) }
+    let helper = directory.appendingPathComponent("amcp-reader-helper")
+    try Data("#!/bin/sh\nexec sleep 30\n".utf8).write(to: helper)
+    try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: helper.path)
+    let application = await Application(paths: DataPaths(root: directory, messages: fixture("chat.db"), notes: fixture("NoteStore.sqlite")), helperDirectory: directory, helperDeadline: 0.3)
+    let started = Date()
+    do {
+        _ = try await application.call("notes_folders", arguments: [:])
+        Issue.record("A stuck helper must fail the call")
+    } catch AMCPError.unavailable(let message) { #expect(message.contains("timed out")) }
+    #expect(Date().timeIntervalSince(started) < 10)
+}
