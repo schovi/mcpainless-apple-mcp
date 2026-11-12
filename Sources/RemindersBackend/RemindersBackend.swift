@@ -2,6 +2,24 @@ import Foundation
 @preconcurrency import EventKit
 import AMCPCore
 
+/// Open reminders first, then the earliest due date, then the newest. The result limit cuts this order, so it must be meaningful.
+public struct ReminderSortKey: Comparable, Sendable {
+    public let completed: Bool, due: Date?, created: Date?, identifier: String
+    public init(completed: Bool, due: Date?, created: Date?, identifier: String) {
+        self.completed = completed; self.due = due; self.created = created; self.identifier = identifier
+    }
+    init(_ reminder: EKReminder) {
+        self.init(completed: reminder.isCompleted, due: reminder.dueDateComponents.flatMap { Calendar.current.date(from: $0) },
+                  created: reminder.creationDate, identifier: reminder.calendarItemIdentifier)
+    }
+    public static func < (a: Self, b: Self) -> Bool {
+        if a.completed != b.completed { return !a.completed }
+        if a.due != b.due { return (a.due ?? .distantFuture) < (b.due ?? .distantFuture) }
+        if a.created != b.created { return (a.created ?? .distantPast) > (b.created ?? .distantPast) }
+        return a.identifier < b.identifier
+    }
+}
+
 @MainActor
 public final class RemindersBackend {
     private var store: EKEventStore?
@@ -59,7 +77,7 @@ public final class RemindersBackend {
                     (completed == nil || reminder.isCompleted == completed) &&
                     (query == nil || (reminder.title ?? "").localizedCaseInsensitiveContains(query!) ||
                      (reminder.notes ?? "").localizedCaseInsensitiveContains(query!))
-                }.sorted { $0.calendarItemIdentifier < $1.calendarItemIdentifier }
+                }.sorted { ReminderSortKey($0) < ReminderSortKey($1) }
                 continuation.resume(returning: .array(result.prefix(limit).map(Self.json)))
             }
         }

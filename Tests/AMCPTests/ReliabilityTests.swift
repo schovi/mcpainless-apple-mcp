@@ -4,6 +4,7 @@ import CSQLite
 @testable import AMCPCore
 import AMCPServer
 import AMCPIPC
+import RemindersBackend
 
 private func execute(_ sql: String, at url: URL) {
     var database: OpaquePointer?
@@ -100,4 +101,16 @@ private func execute(_ sql: String, at url: URL) {
     #expect(try LocalSocket.connect(path: path, refusedRetries: 4) == nil)
     #expect(Date().timeIntervalSince(started) >= 0.2)
     #expect(try LocalSocket.connect(path: path) == nil)
+}
+
+@Test func reminderSearchOrderIsOpenThenDueThenNewest() {
+    let day = { (offset: Double) in Date(timeIntervalSince1970: 1_800_000_000 + offset * 86_400) }
+    let keys = [
+        ReminderSortKey(completed: true, due: day(0), created: day(0), identifier: "done"),
+        ReminderSortKey(completed: false, due: nil, created: day(1), identifier: "undated-old"),
+        ReminderSortKey(completed: false, due: nil, created: day(2), identifier: "undated-new"),
+        ReminderSortKey(completed: false, due: day(5), created: day(0), identifier: "due-later"),
+        ReminderSortKey(completed: false, due: day(3), created: day(0), identifier: "due-soon"),
+    ]
+    #expect(keys.sorted().map(\.identifier) == ["due-soon", "due-later", "undated-new", "undated-old", "done"])
 }
