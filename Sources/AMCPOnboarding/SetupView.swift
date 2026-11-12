@@ -14,98 +14,46 @@ struct SetupView: View {
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding(24)
             Form {
-                Section("Apps") {
-                    exposureRow(.reminders, title: "Reminders", detail: "Lists and reminders. Changes stay off unless you enable them below.")
-                    Toggle("Allow changes to Reminders", isOn: Binding(
-                        get: { model.selection.reminders == .write },
-                        set: { model.selection.reminders = $0 ? .write : .read }
-                    ))
-                    .disabled(model.selection.reminders == .off)
-                    .help("Enables create, update and complete tools")
-                    exposureRow(.notes, title: "Notes", detail: "Read only. Uses a temporary database copy.")
-                    exposureRow(.messages, title: "Messages", detail: "Reads chats. Sending stays off unless you enable it below.")
-                    Toggle("Allow sending messages", isOn: Binding(
-                        get: { model.selection.messages == .write },
-                        set: { model.selection.messages = $0 ? .write : .read }
-                    ))
-                    .disabled(model.selection.messages == .off)
-                    .help("AMCP shows every message in a dialog. Nothing is sent until you click Send.")
-                    exposureRow(.contacts, title: "Contacts", detail: "Read only. Names message senders and finds chats and contacts by name.")
-                }
-                Section("macOS access") {
-                    if model.hasUnsavedChanges {
-                        Label("Save your selections before granting access.", systemImage: "info.circle")
-                    }
+                // One card per app: its switch, its options and its macOS permission stay together.
+                Section {
+                    exposureRow(.reminders, title: "Reminders", detail: "Lists and reminders.")
                     if model.selection.reminders != .off {
-                        HStack {
-                            VStack(alignment: .leading, spacing: 4) {
-                                Text("Reminders")
-                                Text("macOS grants read and write access. AMCP still follows your write switch.")
-                                    .font(.callout).foregroundStyle(.secondary)
-                            }
-                            Spacer()
-                            Button("Request Access…") { Task { await model.requestReminders() } }
-                                .disabled(!model.canRequestReminders)
-                        }
-                        Button("Open Reminders Settings…") { model.openSettings(.reminders) }
-                            .disabled(!model.canRequestReminders)
-                    } else {
-                        Label("Reminders access is not needed for your selections.", systemImage: "checkmark.circle")
-                            .foregroundStyle(.secondary)
+                        Toggle("Allow changes to Reminders", isOn: Binding(
+                            get: { model.selection.reminders == .write },
+                            set: { model.selection.reminders = $0 ? .write : .read }
+                        ))
+                        .help("Enables create, update and complete tools")
+                        permissionRow("macOS permission", detail: "macOS grants read and write access. AMCP still follows the switch above.",
+                                      granted: model.status(for: .reminders) == "Ready", enabled: model.canRequestReminders,
+                                      request: { await model.requestReminders() }, settings: .reminders)
                     }
+                }
+                Section {
+                    exposureRow(.notes, title: "Notes", detail: "Read only. Uses a temporary database copy.")
+                    if model.selection.notes != .off { fullDiskAccessRow(.notes, sharedWith: "Messages") }
+                }
+                Section {
+                    exposureRow(.messages, title: "Messages", detail: "Reads chats.")
+                    if model.selection.messages != .off {
+                        Toggle("Allow sending messages", isOn: Binding(
+                            get: { model.selection.messages == .write },
+                            set: { model.selection.messages = $0 ? .write : .read }
+                        ))
+                        .help("AMCP shows every message in a dialog. Nothing is sent until you click Send.")
+                        fullDiskAccessRow(.messages, sharedWith: "Notes")
+                        if model.selection.messages == .write {
+                            permissionRow("Control of Messages", detail: "macOS asks once. AMCP still asks you before every message.",
+                                          granted: false, enabled: model.canRequestMessagesControl,
+                                          request: { await model.requestMessagesAccess() }, settings: .automation)
+                        }
+                    }
+                }
+                Section {
+                    exposureRow(.contacts, title: "Contacts", detail: "Read only. Names message senders and finds chats and contacts by name.")
                     if model.selection.contacts != .off {
-                        HStack {
-                            VStack(alignment: .leading, spacing: 4) {
-                                Text("Contacts")
-                                Text("macOS grants read and write access. AMCP only reads contacts.")
-                                    .font(.callout).foregroundStyle(.secondary)
-                            }
-                            Spacer()
-                            Button("Request Access…") { Task { await model.requestContacts() } }
-                                .disabled(!model.canRequestContacts)
-                        }
-                        Button("Open Contacts Settings…") { model.openSettings(.contacts) }
-                            .disabled(!model.canRequestContacts)
-                    } else {
-                        Label("Contacts access is not needed for your selections.", systemImage: "checkmark.circle")
-                            .foregroundStyle(.secondary)
-                    }
-                    if model.selection.messages == .write {
-                        HStack {
-                            VStack(alignment: .leading, spacing: 4) {
-                                Text("Sending messages")
-                                Text("macOS asks once to let AMCP control Messages. AMCP still asks you before every message.")
-                                    .font(.callout).foregroundStyle(.secondary)
-                            }
-                            Spacer()
-                            Button("Request Access…") { Task { await model.requestMessagesAccess() } }
-                                .disabled(!model.canRequestMessagesControl)
-                        }
-                        Button("Open Automation Settings…") { model.openSettings(.automation) }
-                            .disabled(!model.canRequestMessagesControl)
-                    }
-                    if model.needsFullDiskAccess {
-                        VStack(alignment: .leading, spacing: 10) {
-                            Text("Notes and Messages share Full Disk Access.")
-                            Text("Open Privacy & Security → Full Disk Access, then add AMCP.app. AMCP cannot grant this permission for you.")
-                                .font(.callout).foregroundStyle(.secondary)
-                            HStack {
-                                Button("Open Full Disk Access Settings…") { model.openSettings(.fullDiskAccess) }
-                                    .disabled(!model.canOpenFullDiskAccess)
-                                Button("Show AMCP in Finder") { model.revealApplication() }
-                            }
-                            HStack {
-                                Label("AMCP.app", systemImage: "app")
-                                    .draggable(model.applicationURL)
-                                    .help("Drag AMCP.app into Full Disk Access")
-                                Spacer()
-                                Button("Copy Daemon Path") { model.copyDaemonPath() }
-                                    .help("For settings that require the executable")
-                            }
-                        }
-                    } else {
-                        Label("Full Disk Access is not needed for your selections.", systemImage: "checkmark.circle")
-                            .foregroundStyle(.secondary)
+                        permissionRow("macOS permission", detail: "macOS grants read and write access. AMCP only reads contacts.",
+                                      granted: model.status(for: .contacts) == "Ready", enabled: model.canRequestContacts,
+                                      request: { await model.requestContacts() }, settings: .contacts)
                     }
                 }
                 Section("Background service") {
@@ -127,7 +75,7 @@ struct SetupView: View {
             Divider()
             HStack(spacing: 12) {
                 if model.busy { ProgressView().controlSize(.small).accessibilityLabel("Checking setup") }
-                Text(model.hasUnsavedChanges ? "Unsaved selections" : model.message)
+                Text(model.hasUnsavedChanges ? "Unsaved selections. Save to enable the access buttons." : model.message)
                     .font(.callout).foregroundStyle(.secondary)
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .accessibilityLabel(model.hasUnsavedChanges ? "Unsaved selections" : model.message)
@@ -144,18 +92,62 @@ struct SetupView: View {
         message: { Text(model.error ?? "") }
     }
     private func exposureRow(_ domain: Domain, title: String, detail: String) -> some View {
-        HStack {
+        let status = model.status(for: domain)
+        return HStack {
             VStack(alignment: .leading, spacing: 4) {
                 Toggle(title, isOn: Binding(
                     get: { model.selection.mode(for: domain) != .off },
                     set: { model.setExposed(domain, $0) }
-                )).toggleStyle(.checkbox)
+                )).toggleStyle(.checkbox).font(.headline)
                 Text(detail).font(.callout).foregroundStyle(.secondary)
             }
             Spacer()
-            Label(model.status(for: domain), systemImage: model.status(for: domain) == "Ready" ? "checkmark.circle" : "info.circle")
-                .font(.callout).foregroundStyle(.secondary)
+            Label(status, systemImage: status == "Ready" ? "checkmark.circle.fill" : "info.circle")
+                .font(.callout).foregroundStyle(status == "Ready" ? AnyShapeStyle(.green) : AnyShapeStyle(.secondary))
                 .accessibilityElement(children: .combine)
         }
+    }
+    private func permissionRow(_ title: String, detail: String, granted: Bool, enabled: Bool, request: @escaping () async -> Void, settings: PrivacyPane) -> some View {
+        HStack {
+            VStack(alignment: .leading, spacing: 4) {
+                Text(title)
+                Text(detail).font(.callout).foregroundStyle(.secondary)
+            }
+            Spacer()
+            if granted { grantedLabel } else {
+                Button("Request Access…") { Task { await request() } }.disabled(!enabled).fixedSize()
+            }
+            Button("Open Settings…") { model.openSettings(settings) }.disabled(!enabled).fixedSize()
+        }
+    }
+    private func fullDiskAccessRow(_ domain: Domain, sharedWith other: String) -> some View {
+        let granted = model.status(for: domain) == "Ready"
+        return VStack(alignment: .leading, spacing: 10) {
+            HStack {
+                VStack(alignment: .leading, spacing: 4) {
+                    Text("Full Disk Access")
+                    Text("One permission, shared with \(other). Add AMCP.app in Privacy & Security → Full Disk Access and turn it on.")
+                        .font(.callout).foregroundStyle(.secondary)
+                }
+                Spacer()
+                if granted { grantedLabel }
+                Button("Open Settings…") { model.openSettings(.fullDiskAccess) }.disabled(!model.canOpenFullDiskAccess).fixedSize()
+            }
+            if !granted {
+                HStack {
+                    // The real file icon: a plain square symbol reads as an empty checkbox.
+                    Label { Text("AMCP.app") } icon: {
+                        Image(nsImage: NSWorkspace.shared.icon(forFile: model.applicationURL.path)).resizable().frame(width: 18, height: 18)
+                    }
+                        .draggable(model.applicationURL)
+                        .help("Drag AMCP.app into the Full Disk Access list")
+                    Text("Drag it into the list, or").font(.callout).foregroundStyle(.secondary)
+                    Button("Show AMCP in Finder") { model.revealApplication() }
+                }
+            }
+        }
+    }
+    private var grantedLabel: some View {
+        Label("Granted", systemImage: "checkmark.circle.fill").font(.callout).foregroundStyle(.green)
     }
 }

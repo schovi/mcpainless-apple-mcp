@@ -15,7 +15,7 @@ On workhorse, view its desktop through Screen Sharing before starting setup.
 
 1. Select Reminders, Notes, Messages or Contacts. Every app is optional.
 2. Click **Save Selections**. Disabled domains disappear from the MCP tool list.
-3. Use **Request Access…** for Reminders or Contacts, or open **Full Disk Access Settings…** for Notes or Messages.
+3. Each app has its own card with its switch, options and macOS permission. Use **Request Access…** or **Open Settings…** in that card.
 4. Click **Start or Restart Service**, then **Check Access**.
 5. Close or quit setup when finished. The background service keeps running.
 
@@ -29,23 +29,23 @@ With both disabled, setup says Full Disk Access is not needed and hides its perm
 All three domains can be disabled; AMCP then exposes only its system tools.
 Saving selections, checking status and starting the service never request consent.
 Only clicking **Request Access…** invokes the Reminders consent API.
-If macOS already denied access, use **Open Reminders Settings…** to change that choice.
+If macOS already denied access, use **Open Settings…** in the Reminders card to change that choice.
 
 ## Sending messages
 
-Enable **Allow sending messages**, save, then click **Request Access…** under Sending messages.
+Enable **Allow sending messages** in the Messages card, save, then click **Request Access…** next to Control of Messages.
 macOS asks once to let AMCP control Messages. That request sends no message.
 Every later send shows a dialog with the recipient and the full text. Nothing leaves until you click **Send**.
 Return does not confirm. The dialog expires after 45 seconds and then counts as declined.
-If macOS shows no prompt, use **Open Automation Settings…** and enable Messages under AMCP.
+If macOS shows no prompt, use **Open Settings…** in the same row and enable Messages under AMCP.
 
 ## Full Disk Access
 
 AMCP cannot grant Full Disk Access itself.
-The button attempts to open its privacy pane, with System Settings as a fallback.
+**Open Settings…** in the Notes or Messages card attempts to open its privacy pane, with System Settings as a fallback.
 The window also gives the manual route: Privacy & Security → Full Disk Access.
 Click **Show AMCP in Finder**, then add or drag `AMCP.app` into the list and enable it.
-If macOS requires an executable, **Copy Daemon Path** supplies the precise bundled daemon path.
+If macOS requires an executable, **Setup → Copy Daemon Path** in the menu bar supplies the precise bundled daemon path.
 Restart the service and check status after granting access.
 Unavailable data or an unsupported schema can still prevent a read after a grant.
 
