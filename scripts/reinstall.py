@@ -57,7 +57,15 @@ def stop():
     print('AMCP stopped; policy and audit logs retained')
 
 
-def install(applications_directory):
+def sign(bundle, identity):
+    # Ad-hoc linker signatures leave Info.plist unbound, so TCC attributes amcpd by path and every build resets grants.
+    for name in sorted(EXECUTABLES - {'amcpd'}):
+        subprocess.run(['/usr/bin/codesign', '--force', '--timestamp=none', '--sign', identity, '--identifier', f'{IDENTIFIER}.{name}', str(bundle / 'Contents/MacOS' / name)], check=True)
+    subprocess.run(['/usr/bin/codesign', '--force', '--timestamp=none', '--sign', identity, str(bundle)], check=True)
+    subprocess.run(['/usr/bin/codesign', '--verify', '--strict', str(bundle)], check=True)
+
+
+def install(applications_directory, identity):
     destination = applications_directory / 'AMCP.app'
     if destination.is_symlink():
         raise RuntimeError('Refusing to replace a symlink at AMCP.app')
@@ -74,6 +82,7 @@ def install(applications_directory):
         backup = applications_directory / f'.AMCP-previous-{uuid.uuid4()}.app'
         try:
             subprocess.run(['/usr/bin/ditto', str(source), str(staging)], check=True)
+            sign(staging, identity)
             if destination.exists():
                 destination.rename(backup)
             try:
@@ -95,11 +104,12 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('action', choices=['stop', 'install'])
     parser.add_argument('--applications-dir', type=Path, default=Path('/Applications'))
+    parser.add_argument('--signing-identity', default='Apple Development')
     arguments = parser.parse_args()
     if arguments.action == 'stop':
         stop()
     else:
-        install(arguments.applications_dir.expanduser().resolve())
+        install(arguments.applications_dir.expanduser().resolve(), arguments.signing_identity)
 
 
 if __name__ == '__main__':
