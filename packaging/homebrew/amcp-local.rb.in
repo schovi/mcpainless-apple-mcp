@@ -1,0 +1,25 @@
+class AmcpLocal < Formula
+  desc "Local MCP bridge for Reminders, Notes and Messages"
+  homepage "https://modelcontextprotocol.io/"
+  url "@@SOURCE_URL@@"
+  version "0.1.0-local"
+  sha256 "@@SHA256@@"
+  license "Apache-2.0"
+  depends_on :macos
+  depends_on xcode: :build
+
+  def install
+    system "swift", "build", "--disable-sandbox", "-c", "release"
+    bin.install %w[amcp amcpd amcp-reader-helper amcp-reminders-helper].map { |name| ".build/release/#{name}" }
+    pkgshare.install "docs", "packaging/launchd"
+  end
+
+  test do
+    assert_match "install-agent", shell_output("#{bin}/amcp --help")
+    (testpath/"policy.json").write('{"reminders":"off","notes":"off","messages":"off"}')
+    output = with_env("AMCP_DATA_DIR" => testpath.to_s, "AMCP_SOCKET_PATH" => (testpath/"absent.sock").to_s) do
+      shell_output("#{bin}/amcp doctor --helpers")
+    end
+    assert_match '"status":"off"', output
+  end
+end
