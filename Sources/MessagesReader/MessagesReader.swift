@@ -7,7 +7,7 @@ public struct MessagesReader: Sendable {
     private func open() throws -> SQLiteSnapshot {
         let database = try SQLiteSnapshot(source: source)
         try database.require("chat", ["guid", "display_name", "chat_identifier"])
-        try database.require("message", ["guid", "text", "attributedBody", "date", "is_from_me", "handle_id"])
+        try database.require("message", ["guid", "text", "attributedBody", "date", "is_from_me", "is_read", "handle_id"])
         try database.require("handle", ["id"])
         try database.require("chat_message_join", ["chat_id", "message_id"])
         return database
@@ -19,7 +19,8 @@ public struct MessagesReader: Sendable {
         if tool == "messages_chats" {
             let rows = try database.query("""
                 SELECT c.guid AS id, c.display_name AS name, c.chat_identifier AS identifier,
-                       MAX(m.date) AS last_message_date
+                       MAX(m.date) AS last_message_date,
+                       SUM(CASE WHEN m.is_from_me = 0 AND m.is_read = 0 THEN 1 ELSE 0 END) AS unread_count
                 FROM chat c LEFT JOIN chat_message_join j ON j.chat_id = c.ROWID
                 LEFT JOIN message m ON m.ROWID = j.message_id
                 GROUP BY c.ROWID ORDER BY last_message_date DESC, c.ROWID DESC LIMIT ?
@@ -39,7 +40,7 @@ public struct MessagesReader: Sendable {
         while results.count < limit {
             let rows = try database.query("""
                 SELECT m.ROWID AS row_id, m.guid AS id, c.guid AS chat_id, h.id AS sender,
-                       m.text, m.attributedBody, m.date, m.is_from_me
+                       m.text, m.attributedBody, m.date, m.is_from_me, m.is_read
                 FROM message m JOIN chat_message_join j ON j.message_id = m.ROWID
                 JOIN chat c ON c.ROWID = j.chat_id LEFT JOIN handle h ON h.ROWID = m.handle_id
                 WHERE \(predicate) ORDER BY m.date DESC, m.ROWID DESC, c.ROWID DESC LIMIT 200 OFFSET ?

@@ -33,17 +33,17 @@ for name in ['chat.db', 'NoteStore.sqlite', 'unknown.sqlite']:
         database.executescript('''
             CREATE TABLE chat (guid TEXT, display_name TEXT, chat_identifier TEXT);
             CREATE TABLE handle (id TEXT);
-            CREATE TABLE message (guid TEXT, text TEXT, attributedBody BLOB, date INTEGER, is_from_me INTEGER, handle_id INTEGER);
+            CREATE TABLE message (guid TEXT, text TEXT, attributedBody BLOB, date INTEGER, is_from_me INTEGER, is_read INTEGER, handle_id INTEGER);
             CREATE TABLE chat_message_join (chat_id INTEGER, message_id INTEGER);
             INSERT INTO chat VALUES ('chat-1', 'Synthetic chat', 'fixture@example.invalid');
             INSERT INTO handle VALUES ('fixture@example.invalid');
-            INSERT INTO message VALUES ('m1', 'Plain fixture', NULL, 700000000000000000, 0, 1);
+            INSERT INTO message VALUES ('m1', 'Plain fixture', NULL, 700000000000000000, 0, 0, 1);
             INSERT INTO chat_message_join VALUES (1, 1);
             INSERT INTO chat_message_join VALUES (1, 2);
             INSERT INTO chat_message_join VALUES (1, 3);
         ''')
-        database.execute('INSERT INTO message VALUES (?, NULL, ?, ?, 1, 1)', ('m2', attributed, 700000001000000000))
-        database.execute('INSERT INTO message VALUES (?, NULL, ?, ?, 1, 1)', ('m3', b'unknown', 700000002000000000))
+        database.execute('INSERT INTO message VALUES (?, NULL, ?, ?, 1, 0, 1)', ('m2', attributed, 700000001000000000))
+        database.execute('INSERT INTO message VALUES (?, NULL, ?, ?, 1, 1, 1)', ('m3', b'unknown', 700000002000000000))
     elif name == 'NoteStore.sqlite':
         database.executescript('''
             CREATE TABLE ZICCLOUDSYNCINGOBJECT (Z_PK INTEGER PRIMARY KEY, ZTITLE1 TEXT, ZTITLE2 TEXT, ZFOLDER INTEGER, ZISPASSWORDPROTECTED INTEGER, ZMARKEDFORDELETION INTEGER);
