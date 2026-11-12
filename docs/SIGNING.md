@@ -24,7 +24,25 @@ Source: Apple TN3127, "Inside Code Signing: Requirements".
 
    The list must show `Developer ID Application: David Schovanec (CVAAAV377A)`. On 2026-11-12 it did.
 
-2. Build, sign and install:
+2. Remove the old permissions **before** you reinstall, while the old app is still registered:
+
+   ```sh
+   make stop
+   tccutil reset All cz.schovi.amcp
+   open "x-apple.systempreferences:com.apple.preference.security?Privacy_AllFiles"
+   ```
+
+   `make stop` ends the service and removes the login agent. `tccutil` removes every entry stored under the bundle id.
+   An entry stored under a file path stays. `tccutil` cannot remove those. In the Full Disk Access list, select each **amcpd** or **AMCP** row and click **−**.
+
+3. Check that nothing is left. Both commands must print nothing:
+
+   ```sh
+   tccutil list -b cz.schovi.amcp
+   for s in SystemPolicyAllFiles Reminders AddressBook AppleEvents; do tccutil list -s $s | grep -i amcp; done
+   ```
+
+4. Build, sign and install:
 
    ```sh
    make reinstall
@@ -33,7 +51,7 @@ Source: Apple TN3127, "Inside Code Signing: Requirements".
    The first run shows a keychain dialog: "codesign wants to sign using key ...". Click **Always Allow**.
    To name the identity in full: `make reinstall SIGNING_IDENTITY="Developer ID Application: David Schovanec (CVAAAV377A)"`.
 
-3. Verify the signature:
+5. Verify the signature:
 
    ```sh
    codesign --verify --strict --verbose=2 /Applications/AMCP.app
@@ -43,21 +61,15 @@ Source: Apple TN3127, "Inside Code Signing: Requirements".
    The second command must print `certificate leaf[subject.OU] = CVAAAV377A`.
    It must not print `Apple Development`.
 
-4. Reset the old permissions once. They belong to the old signature and no longer match:
-
-   ```sh
-   tccutil reset All cz.schovi.amcp
-   ```
-
-   This removes the Reminders, Contacts, Full Disk Access and Automation entries for AMCP only.
-
-5. Grant again:
+6. Grant again:
 
    1. `open /Applications/AMCP.app`
    2. Click **Request Access…** for Reminders and for Contacts.
-   3. Open **Full Disk Access Settings…**. If an AMCP row is still there, remove it with **−**. Add `/Applications/AMCP.app` and enable it.
+   3. Open **Full Disk Access Settings…**. Add `/Applications/AMCP.app` and enable it.
    4. For sending: enable **Allow sending messages**, save, click **Request Access…** under Sending messages.
    5. Click **Start or Restart Service**, then **Check Access**.
+
+The Login Items entry "AMCP" needs no cleanup. It points to the same agent label and team, and the new install reuses it.
 
 After this, `make reinstall` keeps every permission.
 
@@ -75,7 +87,7 @@ Without Xcode: developer.apple.com → Certificates, IDs & Profiles → Certific
 
 Do not sign there. Over SSH the login keychain is locked, so `codesign` fails.
 
-1. Sign on the primary Mac (steps 1 to 3).
+1. Sign on the primary Mac (steps 1, 4 and 5).
 2. Copy the signed app:
 
    ```sh
@@ -84,7 +96,8 @@ Do not sign there. Over SSH the login keychain is locked, so `codesign` fails.
 
    `rsync` adds no quarantine flag, so Gatekeeper does not ask for notarization.
 
-3. On workhorse's screen (`open vnc://workhorse`), do steps 4 and 5. Permissions are stored per Mac.
+3. On workhorse's screen (`open vnc://workhorse`), do steps 2 and 3 before the copy and step 6 after it. Permissions are stored per Mac.
+   Earlier test builds ran there from `.build` and from `~/Library/Application Support/amcp/AMCP.app`. Remove their rows in Full Disk Access too, then delete that old app copy.
 
 ## Not needed now: notarization
 
