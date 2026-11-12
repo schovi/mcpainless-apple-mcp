@@ -11,7 +11,7 @@ public enum AgentInstallation {
         var variables = ["AMCP_DATA_DIR": paths.root.path, "AMCP_SOCKET_PATH": paths.socket.path]
         for key in ["AMCP_MESSAGES_DB", "AMCP_NOTES_DB"] { if let value = environment[key] { variables[key] = value } }
         return [
-            "Label": label, "ProgramArguments": [executable.path], "RunAtLoad": true, "KeepAlive": true,
+            "Label": label, "ProgramArguments": [executable.path, "--daemon"], "RunAtLoad": true, "KeepAlive": true,
             "ProcessType": "Background", "EnvironmentVariables": variables,
             "StandardErrorPath": paths.root.appendingPathComponent("amcpd.log").path,
             "StandardOutPath": paths.root.appendingPathComponent("amcpd.log").path,

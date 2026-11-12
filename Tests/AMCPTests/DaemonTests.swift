@@ -33,7 +33,7 @@ import AMCPIPC
     let root = URL(fileURLWithPath: "/tmp/amcp-plist")
     let properties = AgentInstallation.properties(executable: root.appendingPathComponent("amcpd"), paths: DataPaths(root: root), environment: [:])
     #expect(properties["Label"] as? String == "cz.schovi.amcp")
-    #expect(properties["ProgramArguments"] as? [String] == ["/tmp/amcp-plist/amcpd"])
+    #expect(properties["ProgramArguments"] as? [String] == ["/tmp/amcp-plist/amcpd", "--daemon"])
     #expect(properties["Umask"] as? Int == 0o077)
     #expect(properties["KeepAlive"] as? Bool == true)
 }

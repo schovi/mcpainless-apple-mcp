@@ -15,7 +15,12 @@ class AmcpLocal < Formula
   end
 
   test do
-    assert_match "install-agent", shell_output("#{bin}/amcp --help")
+    assert_match "setup", shell_output("#{bin}/amcp --help")
+    with_env("AMCP_DATA_DIR" => testpath.to_s) do
+      shell_output("#{bin}/amcp setup --prepare")
+    end
+    assert_path_exists testpath/"AMCP.app/Contents/Info.plist"
+    assert_path_exists testpath/"AMCP.app/Contents/MacOS/amcpd"
     (testpath/"policy.json").write('{"reminders":"off","notes":"off","messages":"off"}')
     output = with_env("AMCP_DATA_DIR" => testpath.to_s, "AMCP_SOCKET_PATH" => (testpath/"absent.sock").to_s) do
       shell_output("#{bin}/amcp doctor --helpers")

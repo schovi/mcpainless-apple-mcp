@@ -14,11 +14,12 @@ let package = Package(
         .target(name: "RemindersBackend", dependencies: ["AMCPCore"]),
         .target(name: "MessagesReader", dependencies: ["AMCPCore"]),
         .target(name: "NotesReader", dependencies: ["AMCPCore", "CZlib"]),
+        .target(name: "AMCPOnboarding", dependencies: ["AMCPCore", "AMCPIPC", "AMCPServer", "RemindersBackend"]),
         .target(name: "AMCPServer", dependencies: ["AMCPCore", "RemindersBackend", "MessagesReader", "NotesReader", .product(name: "MCP", package: "swift-sdk")]),
-        .executableTarget(name: "amcp", dependencies: ["AMCPServer", "AMCPIPC"]),
-        .executableTarget(name: "amcpd", dependencies: ["AMCPServer", "AMCPIPC"]),
+        .executableTarget(name: "amcp", dependencies: ["AMCPServer", "AMCPIPC", "AMCPOnboarding"]),
+        .executableTarget(name: "amcpd", dependencies: ["AMCPServer", "AMCPIPC", "AMCPOnboarding"]),
         .executableTarget(name: "amcp-reader-helper", dependencies: ["AMCPCore", "NotesReader", "MessagesReader"]),
         .executableTarget(name: "amcp-reminders-helper", dependencies: ["AMCPCore", "RemindersBackend"]),
-        .testTarget(name: "AMCPTests", dependencies: ["AMCPServer", "AMCPIPC", "CSQLite", "CZlib"]),
+        .testTarget(name: "AMCPTests", dependencies: ["AMCPServer", "AMCPIPC", "AMCPOnboarding", "CSQLite", "CZlib"]),
     ]
 )

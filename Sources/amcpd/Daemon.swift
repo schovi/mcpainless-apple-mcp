@@ -3,11 +3,22 @@ import Darwin
 import AMCPCore
 import AMCPIPC
 import AMCPServer
+import AMCPOnboarding
 
 @main
 struct Daemon {
-    static func main() async {
+    @MainActor
+    static func main() {
         signal(SIGPIPE, SIG_IGN)
+        let arguments = Array(CommandLine.arguments.dropFirst()).filter { !$0.hasPrefix("-psn_") }
+        if arguments.contains("--setup") || (arguments.isEmpty && Bundle.main.bundleURL.pathExtension == "app") {
+            SetupApplication.run(paths: DataPaths(), applicationURL: Bundle.main.bundleURL)
+            return
+        }
+        Task { await runDaemon(); exit(0) }
+        dispatchMain()
+    }
+    private static func runDaemon() async {
         do {
             let paths = DataPaths()
             try privateDirectory(paths.root)
@@ -22,7 +33,7 @@ struct Daemon {
                 print(try await application.liveSmoke().encoded())
                 return
             }
-            guard CommandLine.arguments.count == 1 else { throw AMCPError.invalid("Usage: amcpd [--probe]") }
+            guard CommandLine.arguments.count == 1 || Array(CommandLine.arguments.dropFirst()) == ["--daemon"] else { throw AMCPError.invalid("Usage: amcpd [--daemon|--probe|--setup]") }
             let listener = try LocalSocket.listen(path: paths.socket.path)
             defer { close(listener); unlink(paths.socket.path) }
             while true {

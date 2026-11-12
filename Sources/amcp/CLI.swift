@@ -3,6 +3,7 @@ import AMCPServer
 import AMCPCore
 import AMCPIPC
 import Darwin
+import AMCPOnboarding
 
 @main
 struct CLI {
@@ -18,12 +19,16 @@ struct CLI {
         let paths = DataPaths()
         let directory = Bundle.main.executableURL!.deletingLastPathComponent()
         switch arguments {
+        case [], ["setup"]:
+            try await SetupLauncher.open(sourceDirectory: directory, paths: paths)
+        case ["setup", "--prepare"]:
+            print(try SetupBundle.prepare(sourceDirectory: directory, paths: paths).path)
         case ["serve", "--stdio"]:
             if let descriptor = try LocalSocket.connect(path: paths.socket.path) {
                 defer { close(descriptor) }
                 try await Task.detached { try LocalSocket.relay(descriptor) }.value
             } else {
-                FileHandle.standardError.write(Data("amcp: daemon unavailable; using in-process permissions\n".utf8))
+                FileHandle.standardError.write(Data("amcp: daemon unavailable; using in-process permissions. Run amcp setup for onboarding.\n".utf8))
                 try await MCPService.serve(application: Application(paths: paths))
             }
         case ["serve", "--stdio", "--in-process"]:
@@ -73,8 +78,9 @@ struct CLI {
             try policy.set(domain, mode)
             try policy.save(to: paths.policy)
             print("\(domain.rawValue): \(mode.rawValue)")
-        case [], ["help"], ["--help"]:
+        case ["help"], ["--help"]:
             print("""
+                amcp setup [--prepare]
                 amcp serve --stdio [--in-process]
                 amcp install-agent
                 amcp uninstall-agent
