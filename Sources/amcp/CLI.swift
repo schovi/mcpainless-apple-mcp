@@ -72,7 +72,7 @@ struct CLI {
             print(String(decoding: data, as: UTF8.self))
         case let values where values.count == 3 && values[0] == "config":
             guard let domain = Domain(rawValue: values[1]), let mode = Mode(rawValue: values[2]) else {
-                throw AMCPError.invalid("Usage: amcp config <reminders|notes|messages> <off|read|write>")
+                throw AMCPError.invalid("Usage: amcp config <reminders|notes|messages|contacts> <off|read|write>")
             }
             var policy = try Policy.load(from: paths.policy)
             try policy.set(domain, mode)
@@ -86,8 +86,8 @@ struct CLI {
                 amcp uninstall-agent
                 amcp live-smoke [--in-process|--helpers]
                 amcp doctor [--in-process|--helpers|--mcp-config claude]
-                amcp config [<reminders|notes|messages> <off|read|write>]
-                Write mode enables Reminders create, update and complete. Notes and Messages remain read-only.
+                amcp config [<reminders|notes|messages|contacts> <off|read|write>]
+                Write mode enables Reminders create, update and complete. Notes, Messages and Contacts remain read-only.
                 """)
         default: throw AMCPError.invalid("Unknown command. Run amcp --help")
         }

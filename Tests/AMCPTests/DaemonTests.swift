@@ -52,6 +52,7 @@ import AMCPIPC
     process.environment = ProcessInfo.processInfo.environment.merging([
         "AMCP_DATA_DIR": directory.path, "AMCP_SOCKET_PATH": socket.path,
         "AMCP_MESSAGES_DB": fixture("chat.db").path, "AMCP_NOTES_DB": fixture("NoteStore.sqlite").path,
+        "AMCP_CONTACTS_FILE": fixture("contacts.json").path,
     ]) { _, value in value }
     process.standardOutput = FileHandle.nullDevice
     process.standardError = FileHandle.nullDevice
@@ -78,6 +79,8 @@ import AMCPIPC
     #expect(try HelperProtocol.count(folders, tool: "notes_folders").encoded().contains("\"count\":1"))
     let chats = try #require(try DaemonClient.call(tool: "messages_chats", socket: socket))
     #expect(try HelperProtocol.count(chats, tool: "messages_chats").encoded().contains("\"count\":1"))
+    // The daemon joins names from the contacts helper; the reader never sees Contacts.
+    #expect(try chats.encoded().contains("Fixture Person"))
     let shim = Process()
     shim.executableURL = root.appendingPathComponent(".build/debug/amcp")
     shim.arguments = ["serve", "--stdio"]
@@ -107,6 +110,7 @@ import AMCPIPC
     for (helper, request) in [
         ("amcp-reader-helper", BackendRequest(tool: "reminders_create", arguments: ["title": .string("Never saved")])),
         ("amcp-reminders-helper", BackendRequest(tool: "notes_folders")),
+        ("amcp-contacts-helper", BackendRequest(tool: "notes_folders", exportContacts: true)),
     ] {
         let process = Process()
         process.executableURL = root.appendingPathComponent(".build/debug/\(helper)")

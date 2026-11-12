@@ -12,6 +12,7 @@ import Testing
         "AMCP_DATA_DIR": directory.path,
         "AMCP_MESSAGES_DB": fixture("chat.db").path,
         "AMCP_NOTES_DB": fixture("NoteStore.sqlite").path,
+        "AMCP_CONTACTS_FILE": fixture("contacts.json").path,
     ]) { _, new in new }
     let input = Pipe()
     let output = Pipe()
@@ -39,7 +40,7 @@ import Testing
     let initialized = try #require(responses.first { $0["id"] as? Int == 1 }?["result"] as? [String: Any])
     #expect(initialized["protocolVersion"] as? String == "2025-06-18")
     let listing = try #require(responses.first { $0["id"] as? Int == 2 }?["result"] as? [String: Any])
-    #expect((listing["tools"] as? [Any])?.count == 11)
+    #expect((listing["tools"] as? [Any])?.count == 12)
     for identifier in [3, 4] {
         let result = try #require(responses.first { $0["id"] as? Int == identifier }?["result"] as? [String: Any])
         #expect(result["isError"] as? Bool == false)

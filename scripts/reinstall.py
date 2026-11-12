@@ -13,7 +13,7 @@ import uuid
 
 ROOT = Path(__file__).resolve().parents[1]
 IDENTIFIER = 'cz.schovi.amcp'
-EXECUTABLES = {'amcp', 'amcpd', 'amcp-reader-helper', 'amcp-reminders-helper'}
+EXECUTABLES = {'amcp', 'amcpd', 'amcp-reader-helper', 'amcp-reminders-helper', 'amcp-contacts-helper'}
 
 
 def stop():

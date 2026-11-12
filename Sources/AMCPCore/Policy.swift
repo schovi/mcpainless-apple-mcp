@@ -1,18 +1,28 @@
 import Foundation
 
-public enum Domain: String, Codable, CaseIterable, Sendable { case reminders, notes, messages, system }
+public enum Domain: String, Codable, CaseIterable, Sendable { case reminders, notes, messages, contacts, system }
 public enum Mode: String, Codable, Sendable { case off, read, write }
 
 public struct Policy: Codable, Sendable {
     public var reminders: Mode = .read
     public var notes: Mode = .read
     public var messages: Mode = .read
+    public var contacts: Mode = .read
     public init() {}
+    public init(from decoder: any Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        reminders = try container.decode(Mode.self, forKey: .reminders)
+        notes = try container.decode(Mode.self, forKey: .notes)
+        messages = try container.decode(Mode.self, forKey: .messages)
+        // Policies saved before Contacts existed keep working with the default.
+        contacts = try container.decodeIfPresent(Mode.self, forKey: .contacts) ?? .read
+    }
     public func mode(for domain: Domain) -> Mode {
         switch domain {
         case .reminders: reminders
         case .notes: notes
         case .messages: messages
+        case .contacts: contacts
         case .system: .read
         }
     }
@@ -21,6 +31,9 @@ public struct Policy: Codable, Sendable {
         case .reminders: reminders = mode
         case .notes: notes = mode
         case .messages: messages = mode
+        case .contacts:
+            guard mode != .write else { throw AMCPError.invalid("Contacts is read only") }
+            contacts = mode
         case .system: throw AMCPError.invalid("System tools cannot be disabled")
         }
     }
@@ -86,9 +99,10 @@ public enum Router {
         Route("notes_folders", .notes, "sqlite"),
         Route("notes_search", .notes, "sqlite", optional: ["query", "folder_id", "limit"]),
         Route("notes_get", .notes, "sqlite", required: ["id"]),
-        Route("messages_chats", .messages, "sqlite", optional: ["limit"]),
+        Route("messages_chats", .messages, "sqlite", optional: ["contact", "limit"]),
         Route("messages_thread", .messages, "sqlite", required: ["chat_id"], optional: ["limit"]),
         Route("messages_search", .messages, "sqlite", required: ["query"], optional: ["limit"]),
+        Route("contacts_search", .contacts, "contacts", required: ["query"], optional: ["limit"]),
     ]
     public static func route(_ tool: String, policy: Policy) throws -> Route {
         guard let route = routes.first(where: { $0.tool == tool }) else { throw AMCPError.invalid("Unknown tool") }

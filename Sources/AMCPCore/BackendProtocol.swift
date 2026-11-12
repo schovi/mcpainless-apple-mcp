@@ -5,8 +5,13 @@ public struct BackendRequest: Codable, Sendable {
     public let arguments: Arguments
     public let checkOnly: Bool
     public let countOnly: Bool
-    public init(tool: String, arguments: Arguments = [:], checkOnly: Bool = false, countOnly: Bool = false) {
+    /// Contacts helper: return every record so the daemon can join names without the reader seeing Contacts.
+    public let exportContacts: Bool
+    /// Reader: normalized handle keys resolved from the `contact` argument by the daemon.
+    public let contactKeys: [String]?
+    public init(tool: String, arguments: Arguments = [:], checkOnly: Bool = false, countOnly: Bool = false, exportContacts: Bool = false, contactKeys: [String]? = nil) {
         self.tool = tool; self.arguments = arguments; self.checkOnly = checkOnly; self.countOnly = countOnly
+        self.exportContacts = exportContacts; self.contactKeys = contactKeys
     }
 }
 

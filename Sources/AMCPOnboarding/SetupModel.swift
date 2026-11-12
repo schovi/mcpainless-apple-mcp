@@ -2,14 +2,20 @@ import Foundation
 import AppKit
 import Combine
 @preconcurrency import EventKit
+@preconcurrency import Contacts
 import AMCPCore
 import AMCPIPC
 import AMCPServer
 
 public enum PrivacyPane: Sendable {
-    case reminders, fullDiskAccess
+    case reminders, contacts, fullDiskAccess
     public var url: URL {
-        URL(string: "x-apple.systempreferences:com.apple.preference.security?\(self == .reminders ? "Privacy_Reminders" : "Privacy_AllFiles")")!
+        let anchor = switch self {
+        case .reminders: "Privacy_Reminders"
+        case .contacts: "Privacy_Contacts"
+        case .fullDiskAccess: "Privacy_AllFiles"
+        }
+        return URL(string: "x-apple.systempreferences:com.apple.preference.security?\(anchor)")!
     }
 }
 
@@ -26,6 +32,7 @@ public final class SetupModel: ObservableObject {
     private var savedPolicy: Policy
     private let checkStatus: @Sendable () async throws -> JSON
     private let requestRemindersAccess: @MainActor () async throws -> Bool
+    private let requestContactsAccess: @MainActor () async throws -> Bool
     private let startBackgroundService: @Sendable () async throws -> Void
 
     public init(
@@ -33,6 +40,7 @@ public final class SetupModel: ObservableObject {
         applicationURL: URL,
         checkStatus: (@Sendable () async throws -> JSON)? = nil,
         requestRemindersAccess: (@MainActor () async throws -> Bool)? = nil,
+        requestContactsAccess: (@MainActor () async throws -> Bool)? = nil,
         startBackgroundService: (@Sendable () async throws -> Void)? = nil
     ) throws {
         self.paths = paths
@@ -56,15 +64,22 @@ public final class SetupModel: ObservableObject {
             let store = EKEventStore()
             return try await store.requestFullAccessToReminders()
         }
+        self.requestContactsAccess = requestContactsAccess ?? {
+            guard Bundle.main.object(forInfoDictionaryKey: "NSContactsUsageDescription") as? String != nil else {
+                throw AMCPError.unavailable("Open setup with amcp setup so macOS can find the permission description.")
+            }
+            return try await CNContactStore().requestAccess(for: .contacts)
+        }
         self.startBackgroundService = startBackgroundService ?? {
             try AgentInstallation.replace(executable: directory.appendingPathComponent("amcpd"), paths: paths)
         }
     }
     public var hasUnsavedChanges: Bool {
-        [Domain.reminders, .notes, .messages].contains { selection.mode(for: $0) != savedPolicy.mode(for: $0) }
+        [Domain.reminders, .notes, .messages, .contacts].contains { selection.mode(for: $0) != savedPolicy.mode(for: $0) }
     }
     public var needsFullDiskAccess: Bool { selection.notes != .off || selection.messages != .off }
     public var canRequestReminders: Bool { !busy && !hasUnsavedChanges && savedPolicy.reminders != .off }
+    public var canRequestContacts: Bool { !busy && !hasUnsavedChanges && savedPolicy.contacts != .off }
     public var canOpenFullDiskAccess: Bool { !busy && !hasUnsavedChanges && needsFullDiskAccess }
 
     public func setExposed(_ domain: Domain, _ exposed: Bool) {
@@ -116,6 +131,17 @@ public final class SetupModel: ObservableObject {
             try await refreshStatuses()
         } catch { self.error = error.localizedDescription }
     }
+    public func requestContacts() async {
+        guard canRequestContacts else { return }
+        busy = true
+        defer { busy = false }
+        do {
+            guard try Policy.load(from: paths.policy).contacts != .off else { throw AMCPError.denied("Contacts is disabled in policy") }
+            let granted = try await requestContactsAccess()
+            message = granted ? "Contacts access granted. Restart the service, then check access." : "Contacts access was not granted. You can change it in Contacts Settings."
+            try await refreshStatuses()
+        } catch { self.error = error.localizedDescription }
+    }
     public func startService() async {
         guard !busy, !hasUnsavedChanges else { return }
         busy = true
@@ -128,7 +154,12 @@ public final class SetupModel: ObservableObject {
         } catch { self.error = error.localizedDescription }
     }
     public func openSettings(_ pane: PrivacyPane) {
-        guard pane == .reminders ? canRequestReminders : canOpenFullDiskAccess else { return }
+        let allowed = switch pane {
+        case .reminders: canRequestReminders
+        case .contacts: canRequestContacts
+        case .fullDiskAccess: canOpenFullDiskAccess
+        }
+        guard allowed else { return }
         if !NSWorkspace.shared.open(pane.url), !NSWorkspace.shared.open(URL(fileURLWithPath: "/System/Applications/System Settings.app")) {
             error = "Open System Settings, then Privacy & Security."
         }
@@ -146,7 +177,7 @@ public final class SetupModel: ObservableObject {
             throw AMCPError.unavailable("Access check returned an invalid response")
         }
         serviceRunning = root["background_service_running"]?.boolean ?? false
-        for domain in [Domain.reminders, .notes, .messages] {
+        for domain in [Domain.reminders, .notes, .messages, .contacts] {
             if case .object(let details) = domains[domain.rawValue] { statuses[domain] = details["status"]?.string }
         }
     }

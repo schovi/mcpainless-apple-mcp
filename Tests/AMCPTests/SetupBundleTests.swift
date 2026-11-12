@@ -19,6 +19,7 @@ import AMCPIPC
     #expect(info["CFBundleIdentifier"] as? String == SetupBundle.identifier)
     #expect(info["CFBundleExecutable"] as? String == "amcpd")
     #expect(info["NSRemindersFullAccessUsageDescription"] as? String == SetupBundle.remindersUsage)
+    #expect(info["NSContactsUsageDescription"] as? String == SetupBundle.contactsUsage)
     for executable in SetupBundle.executables {
         #expect(FileManager.default.isExecutableFile(atPath: application.appendingPathComponent("Contents/MacOS/\(executable)").path))
     }

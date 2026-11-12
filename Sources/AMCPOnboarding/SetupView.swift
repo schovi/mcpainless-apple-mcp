@@ -24,6 +24,7 @@ struct SetupView: View {
                     .help("Enables create, update and complete tools")
                     exposureRow(.notes, title: "Notes", detail: "Read only. Uses a temporary database copy.")
                     exposureRow(.messages, title: "Messages", detail: "Read only. Never sends messages.")
+                    exposureRow(.contacts, title: "Contacts", detail: "Read only. Names message senders and finds chats and contacts by name.")
                 }
                 Section("macOS access") {
                     if model.hasUnsavedChanges {
@@ -44,6 +45,23 @@ struct SetupView: View {
                             .disabled(!model.canRequestReminders)
                     } else {
                         Label("Reminders access is not needed for your selections.", systemImage: "checkmark.circle")
+                            .foregroundStyle(.secondary)
+                    }
+                    if model.selection.contacts != .off {
+                        HStack {
+                            VStack(alignment: .leading, spacing: 4) {
+                                Text("Contacts")
+                                Text("macOS grants read and write access. AMCP only reads contacts.")
+                                    .font(.callout).foregroundStyle(.secondary)
+                            }
+                            Spacer()
+                            Button("Request Access…") { Task { await model.requestContacts() } }
+                                .disabled(!model.canRequestContacts)
+                        }
+                        Button("Open Contacts Settings…") { model.openSettings(.contacts) }
+                            .disabled(!model.canRequestContacts)
+                    } else {
+                        Label("Contacts access is not needed for your selections.", systemImage: "checkmark.circle")
                             .foregroundStyle(.secondary)
                     }
                     if model.needsFullDiskAccess {

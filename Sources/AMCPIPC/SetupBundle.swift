@@ -3,8 +3,9 @@ import AMCPCore
 
 public enum SetupBundle {
     public static let identifier = "cz.schovi.amcp"
-    public static let executables = ["amcp", "amcpd", "amcp-reader-helper", "amcp-reminders-helper"]
+    public static let executables = ["amcp", "amcpd", "amcp-reader-helper", "amcp-reminders-helper", "amcp-contacts-helper"]
     public static let remindersUsage = "AMCP needs access to expose your reminders locally. Changes require enabling Reminders writes in AMCP."
+    public static let contactsUsage = "AMCP reads your contacts locally to show names for message senders and to search contacts. It never changes contacts."
 
     public static func prepare(sourceDirectory: URL, paths: DataPaths) throws -> URL {
         let manager = FileManager.default
@@ -21,8 +22,10 @@ public enum SetupBundle {
                 throw AMCPError.denied("Refusing to replace an unmanaged AMCP.app")
             }
             let currentDirectory = destination.appendingPathComponent("Contents/MacOS")
-            let currentUsage = Bundle(url: destination)?.object(forInfoDictionaryKey: "NSRemindersFullAccessUsageDescription") as? String
-            if currentUsage == remindersUsage && executables.allSatisfy({ name in
+            let current = Bundle(url: destination)
+            if current?.object(forInfoDictionaryKey: "NSRemindersFullAccessUsageDescription") as? String == remindersUsage
+                && current?.object(forInfoDictionaryKey: "NSContactsUsageDescription") as? String == contactsUsage
+                && executables.allSatisfy({ name in
                 manager.contentsEqual(atPath: sourceDirectory.appendingPathComponent(name).path, andPath: currentDirectory.appendingPathComponent(name).path)
             }) { return destination }
         }
@@ -42,6 +45,7 @@ public enum SetupBundle {
             "CFBundleShortVersionString": "0.1.0", "LSMinimumSystemVersion": "14.0",
             "NSPrincipalClass": "NSApplication", "NSHighResolutionCapable": true,
             "NSRemindersFullAccessUsageDescription": remindersUsage,
+            "NSContactsUsageDescription": contactsUsage,
         ]
         let data = try PropertyListSerialization.data(fromPropertyList: info, format: .xml, options: 0)
         try data.write(to: staging.appendingPathComponent("Contents/Info.plist"))

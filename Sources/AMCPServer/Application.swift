@@ -3,6 +3,7 @@ import AMCPCore
 import RemindersBackend
 import MessagesReader
 import NotesReader
+import ContactsBackend
 
 public actor Application {
     public let paths: DataPaths
@@ -39,19 +40,34 @@ public actor Application {
         try await audit.append(AuditEvent(tool: knownTool, backend: "policy", result: "requested"))
         var backend = "policy"
         do {
-            let route = try Router.route(tool, policy: Policy.load(from: paths.policy))
+            let policy = try Policy.load(from: paths.policy)
+            let route = try Router.route(tool, policy: policy)
             backend = route.backend
             try route.validate(arguments)
-            let result: JSON
+            var index: ContactIndex?
+            if route.domain == .messages, policy.contacts != .off {
+                do { index = try contactIndex() }
+                catch { if arguments["contact"] != nil { throw error } } // Names are optional; a contact filter is not.
+            }
+            var contactKeys: [String]?
+            if let contact = arguments["contact"]?.string {
+                guard let index else { throw AMCPError.denied("contact filter requires Contacts in policy") }
+                contactKeys = index.keys(matchingName: contact).sorted()
+            }
+            var result: JSON
             if let bridge, route.domain != .system {
-                result = try bridge.call(BackendRequest(tool: tool, arguments: arguments), domain: route.domain)
+                result = try bridge.call(BackendRequest(tool: tool, arguments: arguments, contactKeys: contactKeys), domain: route.domain)
             } else { switch route.domain {
             case .system: result = try tool == "amcp_status" ? doctor() : capabilities()
             case .reminders: result = try await reminders.call(tool, arguments: arguments)
             case .notes: result = try NotesReader(source: paths.notes).call(tool, arguments: arguments)
-            case .messages: result = try MessagesReader(source: paths.messages).call(tool, arguments: arguments)
+            case .messages: result = try MessagesReader(source: paths.messages).call(tool, arguments: arguments, contactKeys: contactKeys.map(Set.init))
+            case .contacts:
+                let records = ContactIndex(try ContactsBackend.records(file: paths.contacts)).search(try arguments.requiredString("query"), limit: try arguments.limit())
+                result = .array(records.map(\.json))
             }
             }
+            if let index { result = Self.addingContactNames(result, index: index) }
             try await audit.append(AuditEvent(tool: knownTool, backend: backend, result: "ok"))
             return .object(["backend": .string(backend), "untrusted_content": .bool(route.domain != .system), "data": result])
         } catch {
@@ -72,7 +88,7 @@ public actor Application {
     public func doctor() throws -> JSON {
         let policy = try Policy.load(from: paths.policy)
         var domains: [String: JSON] = [:]
-        for domain in [Domain.reminders, .notes, .messages] {
+        for domain in [Domain.reminders, .notes, .messages, .contacts] {
             var status = "off"
             if policy.mode(for: domain) != .off {
                 do {
@@ -80,6 +96,7 @@ public actor Application {
                     case .reminders: status = try bridge?.call(BackendRequest(tool: "reminders_lists", checkOnly: true), domain: .reminders).string ?? RemindersBackend.authorization()
                     case .notes: try check(.notes); status = "ok"
                     case .messages: try check(.messages); status = "ok"
+                    case .contacts: status = try bridge?.call(BackendRequest(tool: "contacts_search", checkOnly: true), domain: .contacts).string ?? ContactsBackend.authorization(file: paths.contacts)
                     case .system: break
                     }
                 } catch let error as AMCPError { status = error.localizedDescription }
@@ -90,6 +107,35 @@ public actor Application {
         return .object(["executor": .string(ProcessInfo.processInfo.processName), "domains": .object(domains), "permission_prompts": .bool(false), "architecture": .string(bridge == nil ? "in-process; TCC attribution unverified" : "subprocess helpers; responsible TCC identity depends on launcher")])
     }
 
+    private func contactIndex() throws -> ContactIndex {
+        if let bridge { return try ContactIndex(json: bridge.call(BackendRequest(tool: "contacts_search", exportContacts: true), domain: .contacts)) }
+        return ContactIndex(try ContactsBackend.records(file: paths.contacts))
+    }
+    /// Adds names to `messages_chats` participants and to incoming message senders.
+    static func addingContactNames(_ value: JSON, index: ContactIndex) -> JSON {
+        func named(_ items: [JSON], handleKey: String, nameKey: String, include: ([String: JSON]) -> Bool) -> JSON {
+            .array(items.map { item in
+                guard case .object(var object) = item, include(object), let handle = object[handleKey]?.string,
+                      let name = index.name(for: handle) else { return item }
+                object[nameKey] = .string(name)
+                return .object(object)
+            })
+        }
+        switch value {
+        case .array(let chats):
+            return .array(chats.map { chat in
+                guard case .object(var object) = chat, case .array(let participants) = object["participants"] else { return chat }
+                object["participants"] = named(participants, handleKey: "handle", nameKey: "name") { _ in true }
+                return .object(object)
+            })
+        case .object(var root):
+            guard case .array(let messages) = root["messages"] else { return value }
+            // Outgoing rows carry the recipient's handle, so they get no sender name.
+            root["messages"] = named(messages, handleKey: "sender", nameKey: "sender_name") { $0["is_from_me"] == .number(0) }
+            return .object(root)
+        default: return value
+        }
+    }
     private func check(_ domain: Domain) throws {
         if let bridge {
             _ = try bridge.call(BackendRequest(tool: domain == .notes ? "notes_folders" : "messages_chats", checkOnly: true), domain: domain)

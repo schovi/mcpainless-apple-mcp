@@ -3,16 +3,19 @@
 The default path relays stdio to a user daemon, which launches domain-specific subprocess helpers.
 Both Unix socket peers verify the same UID. The socket uses mode 0600 inside a private directory.
 The reader helper has no EventKit backend; the Reminders helper has no Notes or Messages reader.
+The Contacts helper reads only Contacts. The daemon joins contact names into Messages results.
+The reader never receives contact records, only normalized handle keys for a `contact` filter.
 Helpers validate domain ownership and reload policy. The in-process fallback retains the original module boundaries.
 The TCC spike attributed agent-launched helper access to amcpd. This build does not establish separate helper TCC grants.
 The MCP client can read any enabled domain that the responsible process can access.
 
-Policy defaults to read for Reminders, Notes and Messages. Off disables listing and dispatch.
+Policy defaults to read for Reminders, Notes, Messages and Contacts. Off disables listing and dispatch.
+Contacts has no write mode. `contacts_search` returns names, phone numbers and emails to the client.
 Write enables only Reminders create, update and complete. No delete or send tool exists.
 Reminders writes persist through EventKit without a confirmation dialog after explicit write enablement.
 
 The setup window persists policy and exposes explicit permission actions for selected domains.
-Only a human click on Request Access invokes Reminders consent. No MCP permission-request tool exists.
+Only a human click on Request Access invokes Reminders or Contacts consent. No MCP permission-request tool exists.
 Full Disk Access remains a manual System Settings grant.
 The local unsigned app bundles the same daemon executable for UI and background use; grant inheritance remains unverified.
 Setup's service button changes the agent's executable path and disconnects active sessions during restart.

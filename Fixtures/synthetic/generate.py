@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Generate synthetic databases. Never reads Apple application data."""
 import gzip
+import json
 import sqlite3
 from pathlib import Path
 
@@ -25,6 +26,13 @@ attributed = bytes.fromhex(
     '8484084e534f626a656374008592848484084e53537472696e67019484012b1048656c6c6f20f09f9880'
     '0a576f726c648684026949010e928484840c4e5344696374696f6e6172790094840169008686')
 (root / 'attributedBody.bin').write_bytes(attributed)
+# Two people share one number to exercise ambiguous matches.
+contacts = [
+    {'id': 'contact-1', 'name': 'Fixture Person', 'phones': ['777 000 111'], 'emails': ['Fixture@Example.invalid']},
+    {'id': 'contact-2', 'name': 'Shared Phone A', 'phones': ['+1 (555) 010-0999'], 'emails': []},
+    {'id': 'contact-3', 'name': 'Shared Phone B', 'phones': ['5550100999'], 'emails': []},
+]
+(root / 'contacts.json').write_text(json.dumps(contacts, indent=2) + '\n')
 (root / 'note.gz').write_bytes(body('Shopping\nMilk\n😀\n\ufffc'))
 for name in ['chat.db', 'NoteStore.sqlite', 'unknown.sqlite']:
     (root / name).unlink(missing_ok=True)
@@ -35,8 +43,10 @@ for name in ['chat.db', 'NoteStore.sqlite', 'unknown.sqlite']:
             CREATE TABLE handle (id TEXT);
             CREATE TABLE message (guid TEXT, text TEXT, attributedBody BLOB, date INTEGER, is_from_me INTEGER, is_read INTEGER, handle_id INTEGER);
             CREATE TABLE chat_message_join (chat_id INTEGER, message_id INTEGER);
+            CREATE TABLE chat_handle_join (chat_id INTEGER, handle_id INTEGER);
             INSERT INTO chat VALUES ('chat-1', 'Synthetic chat', 'fixture@example.invalid');
             INSERT INTO handle VALUES ('fixture@example.invalid');
+            INSERT INTO chat_handle_join VALUES (1, 1);
             INSERT INTO message VALUES ('m1', 'Plain fixture', NULL, 700000000000000000, 0, 0, 1);
             INSERT INTO chat_message_join VALUES (1, 1);
             INSERT INTO chat_message_join VALUES (1, 2);

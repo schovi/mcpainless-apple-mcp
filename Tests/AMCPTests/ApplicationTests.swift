@@ -8,7 +8,7 @@ import AMCPServer
     defer { try? FileManager.default.removeItem(at: directory) }
     let paths = DataPaths(root: directory, messages: fixture("chat.db"), notes: fixture("NoteStore.sqlite"))
     let application = await Application(paths: paths)
-    #expect(try await MCPService.tools(for: application).count == 11)
+    #expect(try await MCPService.tools(for: application).count == 12)
     var policy = Policy()
     try policy.set(.messages, .off)
     try policy.save(to: paths.policy)

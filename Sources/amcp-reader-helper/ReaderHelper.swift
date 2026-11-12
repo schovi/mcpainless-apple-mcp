@@ -19,7 +19,7 @@ struct ReaderHelper {
                 else { try MessagesReader(source: paths.messages).check() }
                 value = .string("ok")
             } else if route.domain == .notes { value = try NotesReader(source: paths.notes).call(request.tool, arguments: request.arguments) }
-            else { value = try MessagesReader(source: paths.messages).call(request.tool, arguments: request.arguments) }
+            else { value = try MessagesReader(source: paths.messages).call(request.tool, arguments: request.arguments, contactKeys: request.contactKeys.map(Set.init)) }
             HelperProtocol.respond(BackendResponse(value: request.countOnly ? try HelperProtocol.count(value, tool: request.tool) : value))
         } catch { HelperProtocol.respond(BackendResponse(error: error)) }
     }

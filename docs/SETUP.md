@@ -13,9 +13,9 @@ On workhorse, view its desktop through Screen Sharing before starting setup.
 
 ## Choose only the apps you need
 
-1. Select Reminders, Notes or Messages. Every app is optional.
+1. Select Reminders, Notes, Messages or Contacts. Every app is optional.
 2. Click **Save Selections**. Disabled domains disappear from the MCP tool list.
-3. Use **Request Access…** for Reminders, or open **Full Disk Access Settings…** for Notes or Messages.
+3. Use **Request Access…** for Reminders or Contacts, or open **Full Disk Access Settings…** for Notes or Messages.
 4. Click **Start or Restart Service**, then **Check Access**.
 5. Close or quit setup when finished. The background service keeps running.
 
@@ -49,8 +49,8 @@ Privacy-pane deep links are best effort; their exact behavior needs a manual che
 
 ## App and service identity
 
-Setup prepares `~/Library/Application Support/amcp/AMCP.app` from the four installed companion executables.
-The app includes `NSRemindersFullAccessUsageDescription` and uses `amcpd` as its main executable.
+Setup prepares `~/Library/Application Support/amcp/AMCP.app` from the five installed companion executables.
+The app includes `NSRemindersFullAccessUsageDescription` and `NSContactsUsageDescription` and uses `amcpd` as its main executable.
 The same bundled executable runs the setup window and the LaunchAgent, in separate processes.
 The app opens setup by default; the agent passes `--daemon` to keep its process headless.
 The setup button replaces AMCP's existing agent configuration with this bundled daemon path.

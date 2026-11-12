@@ -6,6 +6,7 @@
 | SQL injection through arguments | Bound SQLite parameters | A compromised same-user process can replace local files |
 | Malformed archived body | Bounded typedstream and gzip/protobuf parsing | Narrow format support, no full fuzzing campaign |
 | Prompt injection in Apple content | Untrusted-content marker and MCP instructions | The client must enforce its own trust boundary |
+| Contact details leak with Messages | Contacts is a separate policy domain; names join in the daemon | Enabled Contacts exposes names, phones and emails; phone matching on the last 9 digits can collide across country codes, and ambiguous numbers get no name |
 | Reminders write without opt-in | Default read policy, explicit domain write mode | Write mode permits changes without per-call confirmation |
 
 The observed TCC responsibility follows the launcher, even with domain-specific subprocess helpers.

@@ -71,7 +71,7 @@ MCP client (Claude, Cursor…)
 | Reminders | Reminders (full access) | EventKit, macOS 14+ `requestFullAccessToReminders` |
 | Reader | Full Disk Access | `~/Library/Messages/chat.db`, Notes group container |
 | Actor | Automation → Messages, Notes | Apple Events, entitlement `automation.apple-events` |
-| Actor (optional) | Contacts | phone → name |
+| Contacts | Contacts | phone → name, `contacts_search` |
 
 Onboarding:
 1. `brew install --cask amcp` – installs app bundle, symlinks CLI.
@@ -99,7 +99,8 @@ Send flow: client `messages_send(to, text)` → amcpd policy + allowlist + audit
 |---|---|---|
 | Reminders | `reminders_lists`, `reminders_search`, `reminders_get` | `reminders_create`, `reminders_update`, `reminders_complete`, `reminders_delete`* |
 | Notes | `notes_folders`, `notes_search`, `notes_get` (markdown) | `notes_create`, `notes_append`, `notes_move`, `notes_delete`* |
-| Messages | `messages_chats`, `messages_thread`, `messages_search` | `messages_send` (always confirm), `messages_send_file`* |
+| Messages | `messages_chats` (`contact` filter), `messages_thread`, `messages_search` | `messages_send` (always confirm), `messages_send_file`* |
+| Contacts | `contacts_search`; sender and participant names in Messages | – |
 | System | `amcp_status`, `amcp_capabilities` | – |
 
 `*` = off in v1. A tool the policy doesn't allow does not appear in `tools/list` at all.

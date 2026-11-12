@@ -6,11 +6,16 @@ struct BackendBridge: Sendable {
     let paths: DataPaths
     func call(_ request: BackendRequest, domain: Domain) throws -> JSON {
         let process = Process()
-        process.executableURL = directory.appendingPathComponent(domain == .reminders ? "amcp-reminders-helper" : "amcp-reader-helper")
+        let helper = switch domain {
+        case .reminders: "amcp-reminders-helper"
+        case .contacts: "amcp-contacts-helper"
+        default: "amcp-reader-helper"
+        }
+        process.executableURL = directory.appendingPathComponent(helper)
         guard FileManager.default.isExecutableFile(atPath: process.executableURL!.path) else { throw AMCPError.unavailable("Backend helper executable missing") }
-        process.environment = ProcessInfo.processInfo.environment.merging([
-            "AMCP_DATA_DIR": paths.root.path, "AMCP_NOTES_DB": paths.notes.path, "AMCP_MESSAGES_DB": paths.messages.path,
-        ]) { _, value in value }
+        var environment = ["AMCP_DATA_DIR": paths.root.path, "AMCP_NOTES_DB": paths.notes.path, "AMCP_MESSAGES_DB": paths.messages.path]
+        environment["AMCP_CONTACTS_FILE"] = paths.contacts?.path
+        process.environment = ProcessInfo.processInfo.environment.merging(environment) { _, value in value }
         let input = Pipe()
         let output = Pipe()
         process.standardInput = input

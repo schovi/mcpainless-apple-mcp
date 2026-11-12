@@ -1,0 +1,28 @@
+[
+  {
+    "id": "contact-1",
+    "name": "Fixture Person",
+    "phones": [
+      "777 000 111"
+    ],
+    "emails": [
+      "Fixture@Example.invalid"
+    ]
+  },
+  {
+    "id": "contact-2",
+    "name": "Shared Phone A",
+    "phones": [
+      "+1 (555) 010-0999"
+    ],
+    "emails": []
+  },
+  {
+    "id": "contact-3",
+    "name": "Shared Phone B",
+    "phones": [
+      "5550100999"
+    ],
+    "emails": []
+  }
+]
