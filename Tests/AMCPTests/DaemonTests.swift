@@ -58,7 +58,7 @@ import AMCPIPC
     process.standardOutput = FileHandle.nullDevice
     process.standardError = FileHandle.nullDevice
     try process.run()
-    defer { process.terminate(); process.waitUntilExit() }
+    defer { process.terminate(); process.waitForExit() }
     var ready = false
     for _ in 0..<200 {
         if let descriptor = try LocalSocket.connect(path: socket.path) { close(descriptor); ready = true; break }
@@ -97,7 +97,7 @@ import AMCPIPC
     try input.fileHandleForWriting.write(contentsOf: Data(initialize.utf8))
     try input.fileHandleForWriting.close()
     let response = output.fileHandleForReading.readDataToEndOfFile()
-    shim.waitUntilExit()
+    shim.waitForExit()
     #expect(shim.terminationStatus == 0)
     #expect(String(decoding: response, as: UTF8.self).contains("serverInfo"))
     #expect(try String(contentsOf: directory.appendingPathComponent("audit.jsonl"), encoding: .utf8).contains("[redacted]"))
@@ -130,7 +130,7 @@ import AMCPIPC
         try input.fileHandleForWriting.write(contentsOf: JSONEncoder().encode(request))
         try input.fileHandleForWriting.close()
         let data = output.fileHandleForReading.readDataToEndOfFile()
-        process.waitUntilExit()
+        process.waitForExit()
         let response = try JSONDecoder().decode(BackendResponse.self, from: data)
         #expect(process.terminationStatus == 0)
         #expect(response.category == "denied")
@@ -177,7 +177,7 @@ private func startDaemon(_ environment: [String: String], socket: URL) async thr
     shim.standardOutput = output
     shim.standardError = FileHandle.nullDevice
     try shim.run()
-    defer { try? input.fileHandleForWriting.close(); shim.terminate(); shim.waitUntilExit() }
+    defer { try? input.fileHandleForWriting.close(); shim.terminate(); shim.waitForExit() }
     var identifier = 0
     func rpc(_ method: String, _ params: String) throws -> String {
         identifier += 1
@@ -197,10 +197,10 @@ private func startDaemon(_ environment: [String: String], socket: URL) async thr
     #expect(down.contains(#""isError":true"#) && down.contains("background service is not running"))
     var daemon = try await startDaemon(environment, socket: socket)
     #expect(try rpc("tools/call", folders).contains("Fixture folder"))
-    daemon.terminate(); daemon.waitUntilExit()
+    daemon.terminate(); daemon.waitForExit()
     #expect(try rpc("tools/call", folders).contains("background service is not running"))
     daemon = try await startDaemon(environment, socket: socket)
-    defer { daemon.terminate(); daemon.waitUntilExit() }
+    defer { daemon.terminate(); daemon.waitForExit() }
     // Same shim, same MCP session, new daemon.
     #expect(try rpc("tools/call", folders).contains("Fixture folder"))
     #expect(shim.isRunning)

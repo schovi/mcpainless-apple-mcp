@@ -1,5 +1,6 @@
 import Foundation
 import Testing
+import AMCPCore
 
 @Test func reinstallRunsBuildStopInstallStartInOrder() throws {
     let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
@@ -11,7 +12,7 @@ import Testing
     process.standardOutput = output
     try process.run()
     let text = String(decoding: output.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self)
-    process.waitUntilExit()
+    process.waitForExit()
     #expect(process.terminationStatus == 0)
     let stop = try #require(text.range(of: "reinstall.py stop"))
     let build = try #require(text.range(of: "swift build -c release"))
@@ -38,7 +39,7 @@ import Testing
     process.standardError = output
     try process.run()
     let text = String(decoding: output.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self)
-    process.waitUntilExit()
+    process.waitForExit()
     #expect(process.terminationStatus != 0)
     #expect(text.contains("Refusing to replace an unrelated application"))
     #expect(try Data(contentsOf: info) == data)

@@ -104,3 +104,77 @@ import NotesReader
         _ = try? NoteDecoder.decode(data)
     }
 }
+
+private func executeSQL(_ sql: String, at url: URL) {
+    var database: OpaquePointer?
+    #expect(sqlite3_open(url.path, &database) == SQLITE_OK)
+    #expect(sqlite3_exec(database, sql, nil, nil, nil) == SQLITE_OK)
+    sqlite3_close(database)
+}
+
+@Test func messageDatesAreISOAndRowsAreClassified() throws {
+    let directory = try temporaryDirectory()
+    defer { try? FileManager.default.removeItem(at: directory) }
+    let database = directory.appendingPathComponent("chat.db")
+    try FileManager.default.copyItem(at: fixture("chat.db"), to: database)
+    // Columns after the fixture's seven: associated_message_type, associated_message_guid, item_type, balloon_bundle_id, cache_has_attachments.
+    executeSQL("""
+        ALTER TABLE message ADD COLUMN associated_message_type INTEGER DEFAULT 0;
+        ALTER TABLE message ADD COLUMN associated_message_guid TEXT;
+        ALTER TABLE message ADD COLUMN item_type INTEGER DEFAULT 0;
+        ALTER TABLE message ADD COLUMN balloon_bundle_id TEXT;
+        ALTER TABLE message ADD COLUMN cache_has_attachments INTEGER DEFAULT 0;
+        INSERT INTO message VALUES ('tap', 'Loved “Plain fixture”', NULL, 700000003000000000, 0, 1, 1, 2000, 'p:0/m1', 0, NULL, 0);
+        INSERT INTO message VALUES ('sys', NULL, NULL, 700000004000000000, 0, 1, 1, 0, NULL, 2, NULL, 0);
+        INSERT INTO message VALUES ('app', char(65533), NULL, 700000005000000000, 0, 1, 1, 0, NULL, 0, 'com.apple.messages.URLBalloonProvider', 0);
+        INSERT INTO message VALUES ('pic', char(65532), NULL, 700000006000000000, 0, 1, 1, 0, NULL, 0, NULL, 1);
+        INSERT INTO message VALUES ('old', 'Seconds era', NULL, 500000000, 0, 1, 1, 0, NULL, 0, NULL, 0);
+        INSERT INTO chat_message_join VALUES (1, 4); INSERT INTO chat_message_join VALUES (1, 5); INSERT INTO chat_message_join VALUES (1, 6);
+        INSERT INTO chat_message_join VALUES (1, 7); INSERT INTO chat_message_join VALUES (1, 8);
+        """, at: database)
+    guard case .object(let thread) = try MessagesReader(source: database).call("messages_thread", arguments: ["chat_id": .string("chat-1")]),
+          case .array(let messages) = thread["messages"] else { Issue.record("Expected messages"); return }
+    var byID: [String: [String: JSON]] = [:]
+    for case .object(let message) in messages { byID[message["id"]?.string ?? ""] = message }
+    // Newest first, in date order.
+    #expect(messages.compactMap { if case .object(let m) = $0 { m["id"]?.string } else { nil } } == ["pic", "app", "sys", "tap", "m3", "m2", "m1", "old"])
+    let formatter = ISO8601DateFormatter()
+    #expect(byID["m1"]?["date"]?.string.flatMap(formatter.date)?.timeIntervalSinceReferenceDate == 700_000_000)
+    #expect(byID["old"]?["date"]?.string.flatMap(formatter.date)?.timeIntervalSinceReferenceDate == 500_000_000)
+    #expect(byID["m1"]?["kind"] == .string("message") && byID["m1"]?["date_unit"] == nil)
+    #expect(byID["tap"]?["kind"] == .string("reaction") && byID["tap"]?["reaction"] == .string("loved") && byID["tap"]?["reaction_to"] == .string("m1"))
+    #expect(byID["sys"]?["kind"] == .string("system") && byID["sys"]?["text"] == .null)
+    // Placeholder characters are not text.
+    #expect(byID["app"]?["kind"] == .string("app") && byID["app"]?["text"] == .null && byID["app"]?["app_bundle_id"] != nil)
+    #expect(byID["pic"]?["kind"] == .string("attachment") && byID["pic"]?["text"] == .null && byID["pic"]?["has_attachments"] == .bool(true))
+    let chats = try MessagesReader(source: database).call("messages_chats", arguments: [:]).encoded()
+    #expect(chats.contains(#""last_message_date":"20"#))
+}
+
+@Test func messageSearchPagesByCursorAndListsEachMessageOnce() throws {
+    let directory = try temporaryDirectory()
+    defer { try? FileManager.default.removeItem(at: directory) }
+    let database = directory.appendingPathComponent("chat.db")
+    try FileManager.default.copyItem(at: fixture("chat.db"), to: database)
+    var statements = "INSERT INTO chat VALUES ('chat-2', 'Second', 'second@example.invalid');"
+    for index in 4...1203 {
+        statements += "INSERT INTO message VALUES ('n\(index)', '\(index % 400 == 0 ? "needle" : "hay") \(index)', NULL, \(700_000_010_000_000_000 + index), 0, 1, 1);"
+        statements += "INSERT INTO chat_message_join VALUES (1, \(index));"
+    }
+    // One message that belongs to two chats.
+    statements += "INSERT INTO chat_message_join VALUES (2, 1200);"
+    executeSQL(statements, at: database)
+    let reader = MessagesReader(source: database)
+    func search(_ arguments: Arguments) throws -> (ids: [String], complete: Bool, cursor: String?) {
+        guard case .object(let result) = try reader.call("messages_search", arguments: arguments), case .array(let messages) = result["messages"] else { return ([], false, nil) }
+        return (messages.compactMap { if case .object(let m) = $0 { m["id"]?.string } else { nil } }, result["scan_complete"] == .bool(true), result["next_cursor"]?.string)
+    }
+    let all = try search(["query": .string("needle")])
+    #expect(all.ids == ["n1200", "n800", "n400"] && all.complete && all.cursor == nil)
+    let first = try search(["query": .string("needle"), "limit": .number(2)])
+    #expect(first.ids == ["n1200", "n800"] && !first.complete)
+    let rest = try search(["query": .string("needle"), "limit": .number(2), "cursor": .string(try #require(first.cursor))])
+    #expect(rest.ids == ["n400"] && rest.complete)
+    #expect(try search(["query": .string("absent")]).complete)
+    #expect(throws: AMCPError.self) { try search(["query": .string("needle"), "cursor": .string("not a cursor")]) }
+}

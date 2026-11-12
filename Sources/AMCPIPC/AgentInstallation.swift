@@ -115,7 +115,7 @@ public enum AgentInstallation {
         process.standardError = output
         try process.run()
         let data = output.fileHandleForReading.readDataToEndOfFile()
-        process.waitUntilExit()
+        guard process.waitForExit(timeout: 30) else { throw AMCPError.unavailable("launchctl \(arguments[0]) did not finish") }
         if process.terminationStatus != 0 {
             if allowMissing && String(decoding: data, as: UTF8.self).contains("Could not find service") { return }
             throw AMCPError.unavailable("launchctl \(arguments[0]) failed (status \(process.terminationStatus)); check the GUI login session")

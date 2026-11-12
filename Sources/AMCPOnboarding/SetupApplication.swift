@@ -15,7 +15,7 @@ public enum AppLauncher {
         if !arguments.isEmpty { options += ["--args"] + arguments }
         process.arguments = options
         try? process.run()
-        process.waitUntilExit()
+        process.waitForExit()
     }
     /// True when a settings window or menu bar process of this bundle already runs. The headless service does not count.
     public static func interfaceIsRunning() -> Bool {

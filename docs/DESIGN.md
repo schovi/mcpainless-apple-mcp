@@ -82,8 +82,14 @@ Metadata-only listing avoids body blobs. Search results report scan completion s
 Messages requires the columns used by the reader, rather than a macOS version number.
 The decoder reads the leading NSString in little-endian typedstream v4; it never instantiates archived objects.
 Unsupported bodies report `decode_error` in threads and cannot match text searches.
-Dates remain raw Apple nanoseconds with an explicit unit. Attachments and edits are deferred.
-Search scans decoded bodies in pages; large libraries can be slow. Results have a 200-item maximum.
+Dates are ISO 8601 in the local time zone; rows from old systems that store seconds are converted too.
+Each message has a `kind`: `message`, `reaction` (with `reaction` and `reaction_to`), `reaction_removed`, `system`, `app` or `attachment`.
+The optional columns behind `kind` are detected per database. Placeholder characters (U+FFFC, U+FFFD) are removed from text.
+Edits, unsent messages, replies and attachment details are deferred.
+Search pages on the message row id with a fixed join order, lists each message once, and stops after 20 seconds.
+An unfinished search returns `scan_complete: false` and `next_cursor`. A full scan of 300,000 synthetic messages takes 2 seconds; the earlier query plan did not finish in 60.
+The daemon keeps the contact index for two minutes, because reading every contact took 3.4 seconds on a real library and every Messages call needs the names.
+Child processes are awaited with a bounded wait: `Process.waitUntilExit` was seen to block after the child had exited.
 
 ## Verification and deferred work
 

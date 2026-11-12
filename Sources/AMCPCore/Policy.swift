@@ -101,7 +101,7 @@ public enum Router {
         Route("notes_get", .notes, "sqlite", required: ["id"]),
         Route("messages_chats", .messages, "sqlite", optional: ["contact", "limit"]),
         Route("messages_thread", .messages, "sqlite", required: ["chat_id"], optional: ["limit"]),
-        Route("messages_search", .messages, "sqlite", required: ["query"], optional: ["limit"]),
+        Route("messages_search", .messages, "sqlite", required: ["query"], optional: ["limit", "cursor"]),
         Route("messages_send", .messages, "applescript", writes: true, required: ["text"], optional: ["chat_id", "to", "service"]),
         Route("contacts_search", .contacts, "contacts", required: ["query"], optional: ["limit"]),
     ]

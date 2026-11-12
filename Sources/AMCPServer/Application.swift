@@ -49,7 +49,7 @@ public actor Application {
             try route.validate(arguments)
             var index: ContactIndex?
             if route.domain == .messages, policy.contacts != .off {
-                do { index = try contactIndex() }
+                do { index = try await contactIndex() }
                 catch { if arguments["contact"] != nil { throw error } } // Names are optional; a contact filter is not.
             }
             var contactKeys: [String]?
@@ -59,6 +59,9 @@ public actor Application {
             }
             var result: JSON
             if tool == "messages_send" { result = try await send(arguments, index: index) }
+            else if route.domain == .contacts {
+                result = .array(try await contactIndex().search(try arguments.requiredString("query"), limit: try arguments.limit()).map(\.json))
+            }
             else if let bridge, route.domain != .system {
                 result = try bridge.call(BackendRequest(tool: tool, arguments: arguments, contactKeys: contactKeys), domain: route.domain)
             } else { switch route.domain {
@@ -66,9 +69,7 @@ public actor Application {
             case .reminders: result = try await reminders.call(tool, arguments: arguments)
             case .notes: result = try NotesReader(source: paths.notes).call(tool, arguments: arguments)
             case .messages: result = try MessagesReader(source: paths.messages).call(tool, arguments: arguments, contactKeys: contactKeys.map(Set.init))
-            case .contacts:
-                let records = ContactIndex(try ContactsBackend.records(file: paths.contacts)).search(try arguments.requiredString("query"), limit: try arguments.limit())
-                result = .array(records.map(\.json))
+            case .contacts: result = .null // Served above from the shared index.
             }
             }
             if let index { result = Self.addingContactNames(result, index: index) }
@@ -153,9 +154,12 @@ public actor Application {
         return .object(["status": .string("outcome_unknown"), "note": .string("Messages accepted the request but recorded no outgoing message yet. It may still send. Ask the person to check the Messages app. Do not send again.")])
     }
 
-    private func contactIndex() throws -> ContactIndex {
-        if let bridge { return try ContactIndex(json: bridge.call(BackendRequest(tool: "contacts_search", exportContacts: true), domain: .contacts)) }
-        return ContactIndex(try ContactsBackend.records(file: paths.contacts))
+    private func contactIndex() async throws -> ContactIndex {
+        let bridge = self.bridge, file = paths.contacts
+        return try await ContactCache.shared.index(key: "\(paths.root.path)|\(file?.path ?? "system")|\(bridge == nil)") {
+            if let bridge { return try ContactIndex(json: bridge.call(BackendRequest(tool: "contacts_search", exportContacts: true), domain: .contacts)) }
+            return ContactIndex(try ContactsBackend.records(file: file))
+        }
     }
     /// Adds names to `messages_chats` participants and to incoming message senders.
     static func addingContactNames(_ value: JSON, index: ContactIndex) -> JSON {

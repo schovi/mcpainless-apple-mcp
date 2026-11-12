@@ -28,7 +28,11 @@ func runProcess(_ executable: URL, _ arguments: [String] = [], input: Data, envi
     try? input_.fileHandleForWriting.close()
     let data = output.fileHandleForReading.readDataToEndOfFile()
     let diagnostics = errors.fileHandleForReading.readDataToEndOfFile()
-    process.waitUntilExit()
+    // Both pipes are at end of file, so the child is exiting. A child that still runs after this is treated as stuck.
+    guard process.waitForExit(timeout: 5) else {
+        Darwin.kill(identifier, SIGKILL)
+        throw AMCPError.unavailable("Backend process did not exit; retry, then check amcp doctor")
+    }
     return ProcessResult(status: process.terminationStatus, output: data, errors: String(decoding: diagnostics.prefix(4096), as: UTF8.self),
                          timedOut: process.terminationReason == .uncaughtSignal && process.terminationStatus == SIGKILL)
 }

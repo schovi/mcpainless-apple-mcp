@@ -97,6 +97,12 @@ private func execute(_ sql: String, at url: URL) {
     defer { unlink(path) }
     let listener = try LocalSocket.listen(path: path)
     close(listener) // The socket file stays; connections are now refused, as with a full accept queue.
+    // A child that another test spawns at this moment holds a copy of the listener until it execs, so refusal can lag by milliseconds.
+    for _ in 0..<200 {
+        guard let lingering = try LocalSocket.connect(path: path) else { break }
+        close(lingering)
+        usleep(10_000)
+    }
     let started = Date()
     #expect(try LocalSocket.connect(path: path, refusedRetries: 4) == nil)
     #expect(Date().timeIntervalSince(started) >= 0.2)

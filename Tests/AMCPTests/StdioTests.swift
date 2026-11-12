@@ -1,5 +1,6 @@
 import Foundation
 import Testing
+import AMCPCore
 
 @Test func stdioDrainsPipedRequestsAndUsesSyntheticDatabases() throws {
     let directory = try temporaryDirectory()
@@ -30,7 +31,7 @@ import Testing
     try input.fileHandleForWriting.write(contentsOf: Data(requests.utf8))
     try input.fileHandleForWriting.close()
     let data = output.fileHandleForReading.readDataToEndOfFile()
-    process.waitUntilExit()
+    process.waitForExit()
     #expect(process.terminationStatus == 0)
     let responses = try String(decoding: data, as: UTF8.self).split(separator: "\n").map {
         try #require(JSONSerialization.jsonObject(with: Data($0.utf8)) as? [String: Any])

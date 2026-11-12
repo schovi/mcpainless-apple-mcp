@@ -196,3 +196,19 @@ private func application(_ directory: URL, database: URL, sender: MessageSender)
         #expect(message.contains("(-1728)") && !message.contains("secret"))
     } else { Issue.record("-1728 must be unavailable") }
 }
+
+@Test func contactIndexLoadsOncePerSourceWithinItsLifetime() async throws {
+    final class Loads: @unchecked Sendable { var count = 0 }
+    let loads = Loads()
+    let cache = ContactCache()
+    let load: @Sendable () throws -> ContactIndex = { loads.count += 1; return ContactIndex([]) }
+    _ = try await cache.index(key: "a", load: load)
+    _ = try await cache.index(key: "a", load: load)
+    #expect(loads.count == 1)
+    _ = try await cache.index(key: "b", load: load)
+    #expect(loads.count == 2)
+    // A failed load is not cached.
+    await #expect(throws: AMCPError.self) { try await cache.index(key: "c") { throw AMCPError.denied("no access") } }
+    _ = try await cache.index(key: "c", load: load)
+    #expect(loads.count == 3)
+}

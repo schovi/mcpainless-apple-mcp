@@ -81,3 +81,16 @@ public struct DataPaths: Sendable {
     public var audit: URL { root.appendingPathComponent("audit.jsonl") }
     public var settings: URL { root.appendingPathComponent("settings.json") }
 }
+
+public extension Process {
+    /// `waitUntilExit` waits on a run loop and was seen to block forever after the child had already exited.
+    /// This wait is bounded. Returns false when the child still runs at the deadline.
+    @discardableResult func waitForExit(timeout: TimeInterval = 10) -> Bool {
+        let deadline = Date().addingTimeInterval(timeout)
+        while isRunning {
+            guard Date() < deadline else { return false }
+            usleep(2_000)
+        }
+        return true
+    }
+}
