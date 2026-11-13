@@ -85,9 +85,11 @@ Messages requires the columns used by the reader, rather than a macOS version nu
 The decoder reads the leading NSString in little-endian typedstream v4; it never instantiates archived objects.
 Unsupported bodies report `decode_error` in threads and cannot match text searches.
 Dates are ISO 8601 in the local time zone; rows from old systems that store seconds are converted too.
-Each message has a `kind`: `message`, `reaction` (with `reaction` and `reaction_to`), `reaction_removed`, `system`, `app` or `attachment`.
+Each message has a `kind`: `message`, `reaction` (with `reaction` and `reaction_to`), `reaction_removed`, `system`, `app`, `attachment` or `unsent`.
 The optional columns behind `kind` are detected per database. Placeholder characters (U+FFFC, U+FFFD) are removed from text.
-Edits, unsent messages, replies and attachment details are deferred.
+`edited` marks changed text and `reply_to` holds the id of the answered message. `attachments` lists name, type and size; file content is never read.
+`unsent` is inferred from an edit date with no text left. A partly unsent message shows as edited.
+`messages_chats` reports `is_group`. With a `contact` filter, one-to-one chats come before group chats.
 Search pages on the message row id with a fixed join order, lists each message once, and stops after 20 seconds.
 An unfinished search returns `scan_complete: false` and `next_cursor`. A full scan of 300,000 synthetic messages takes 2 seconds; the earlier query plan did not finish in 60.
 The daemon loads the contact index at start, because reading every contact took 3.4 seconds on a real library and every Messages call needs the names.

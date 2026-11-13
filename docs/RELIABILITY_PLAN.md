@@ -125,12 +125,12 @@ Files: `Sources/MessagesReader/*`, `Fixtures/synthetic/generate.py`, `Tests/AMCP
 
 1. Build every query from `PRAGMA table_info`. Optional columns add fields. Only the five core tables are required.
 2. Replace the decoder with a tolerant typedstream reader: locate the first `NSString` or `NSMutableString` payload after `+`, with 1, 3 and 5 byte lengths. Keep the 8 MB bound. Never use `NSUnarchiver`.
-3. Done except edits, unsent and replies. Classify rows. `item_type != 0` becomes `kind: "system"` with an `event`. `associated_message_type` 2000-3007 becomes a reaction on its target, not a message. `date_edited`, `date_retracted` set `edited_at`, `unsent`. `thread_originator_guid` sets `reply_to`.
+3. Done; `unsent` is inferred, not read from `message_summary_info`. Classify rows. `item_type != 0` becomes `kind: "system"` with an `event`. `associated_message_type` 2000-3007 becomes a reaction on its target, not a message. `date_edited`, `date_retracted` set `edited_at`, `unsent`. `thread_originator_guid` sets `reply_to`.
 4. Done, in local time. Dates become ISO 8601 UTC. Values under 10^12 are seconds.
 5. Keyset pagination on `(date, ROWID)`. Add `before`, `after`, `cursor` to `messages_thread` and `messages_search`. Add `chat_id` and `contact` filters to search. De-duplicate by message row.
 6. Done. Search gets a scan budget (rows and time). The result reports `scan_complete` and a `cursor` to continue.
-7. Add `service`, `delivery` (`pending`, `sent`, `delivered`, `read`, `failed`) and `attachments` (`name`, `mime_type`, `bytes`, `kind`). No file content.
-8. `messages_chats`: add `is_group`, `service`, `is_filtered` (unknown senders, spam), `last_message_at`, `unread_only`.
+7. `attachments` (`name`, `type`, `bytes`) done. Add `service`, `delivery` (`pending`, `sent`, `delivered`, `read`, `failed`) and `attachments` (`name`, `mime_type`, `bytes`, `kind`). No file content.
+8. `is_group` done. `messages_chats`: add `service`, `is_filtered` (unknown senders, spam), `last_message_at`, `unread_only`.
 
 Done when: `doctor --coverage` on this Mac shows at least 99.99% of text-bearing messages decoded, and each row kind has a fixture test.
 

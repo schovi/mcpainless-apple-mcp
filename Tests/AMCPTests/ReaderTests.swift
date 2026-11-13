@@ -178,3 +178,66 @@ private func executeSQL(_ sql: String, at url: URL) {
     #expect(try search(["query": .string("absent")]).complete)
     #expect(throws: AMCPError.self) { try search(["query": .string("needle"), "cursor": .string("not a cursor")]) }
 }
+
+@Test func messageRowsReportEditsUnsentRepliesAndAttachments() throws {
+    let directory = try temporaryDirectory()
+    defer { try? FileManager.default.removeItem(at: directory) }
+    let database = directory.appendingPathComponent("chat.db")
+    try FileManager.default.copyItem(at: fixture("chat.db"), to: database)
+    // Columns after the fixture's seven: cache_has_attachments, date_edited, thread_originator_guid.
+    executeSQL("""
+        ALTER TABLE message ADD COLUMN cache_has_attachments INTEGER DEFAULT 0;
+        ALTER TABLE message ADD COLUMN date_edited INTEGER DEFAULT 0;
+        ALTER TABLE message ADD COLUMN thread_originator_guid TEXT;
+        CREATE TABLE attachment (transfer_name TEXT, mime_type TEXT, uti TEXT, total_bytes INTEGER);
+        CREATE TABLE message_attachment_join (message_id INTEGER, attachment_id INTEGER);
+        INSERT INTO message VALUES ('edit', 'Fixed typo', NULL, 700000003000000000, 0, 1, 1, 0, 700000003500000000, NULL);
+        INSERT INTO message VALUES ('gone', NULL, NULL, 700000004000000000, 0, 1, 1, 0, 700000004500000000, NULL);
+        INSERT INTO message VALUES ('reply', 'Answer', NULL, 700000005000000000, 0, 1, 1, 0, 0, 'm1');
+        INSERT INTO message VALUES ('pic', char(65532), NULL, 700000006000000000, 0, 1, 1, 1, 0, NULL);
+        INSERT INTO chat_message_join VALUES (1, 4), (1, 5), (1, 6), (1, 7);
+        INSERT INTO attachment VALUES ('IMG_1.heic', 'image/heic', 'public.heic', 1234);
+        INSERT INTO attachment VALUES ('data.bin', NULL, 'public.data', 5);
+        INSERT INTO message_attachment_join VALUES (7, 1), (7, 2);
+        UPDATE message SET date_edited = 1 WHERE guid = 'm3';
+        """, at: database)
+    guard case .object(let thread) = try MessagesReader(source: database).call("messages_thread", arguments: ["chat_id": .string("chat-1")]),
+          case .array(let messages) = thread["messages"] else { Issue.record("Expected messages"); return }
+    var byID: [String: [String: JSON]] = [:]
+    for case .object(let message) in messages { byID[message["id"]?.string ?? ""] = message }
+    #expect(byID["edit"]?["kind"] == .string("message") && byID["edit"]?["edited"] == .bool(true))
+    #expect(byID["gone"]?["kind"] == .string("unsent") && byID["gone"]?["edited"] == nil)
+    // An edited body that cannot be decoded still has content, so it is not reported as unsent.
+    #expect(byID["m3"]?["kind"] == .string("message") && byID["m3"]?["decode_error"] != nil)
+    #expect(byID["reply"]?["reply_to"] == .string("m1") && byID["m1"]?["reply_to"] == nil && byID["m1"]?["edited"] == nil)
+    #expect(byID["pic"]?["kind"] == .string("attachment"))
+    #expect(byID["pic"]?["attachments"] == .array([
+        .object(["name": .string("IMG_1.heic"), "type": .string("image/heic"), "bytes": .number(1234)]),
+        .object(["name": .string("data.bin"), "type": .string("public.data"), "bytes": .number(5)]),
+    ]))
+    #expect(byID["m1"]?["attachments"] == nil)
+}
+
+@Test func contactFilterListsTheDirectChatBeforeGroups() throws {
+    let directory = try temporaryDirectory()
+    defer { try? FileManager.default.removeItem(at: directory) }
+    let database = directory.appendingPathComponent("chat.db")
+    try FileManager.default.copyItem(at: fixture("chat.db"), to: database)
+    // A group with the fixture person in it, and a newer message than the direct chat.
+    executeSQL("""
+        INSERT INTO chat VALUES ('any;+;chat-group', 'Group', 'chat-group');
+        INSERT INTO handle VALUES ('other@example.invalid');
+        INSERT INTO chat_handle_join VALUES (2, 1), (2, 2);
+        INSERT INTO message VALUES ('g1', 'Group message', NULL, 700000009000000000, 0, 1, 2);
+        INSERT INTO chat_message_join VALUES (2, 4);
+        """, at: database)
+    let reader = MessagesReader(source: database)
+    func chats(_ arguments: Arguments, keys: Set<String>? = nil) throws -> [String] {
+        guard case .array(let rows) = try reader.call("messages_chats", arguments: arguments, contactKeys: keys) else { return [] }
+        return rows.compactMap { if case .object(let chat) = $0 { "\(chat["id"]?.string ?? "") \(chat["is_group"] == .bool(true))" } else { nil } }
+    }
+    #expect(try chats([:]) == ["any;+;chat-group true", "chat-1 false"])
+    let keys: Set<String> = ["fixture@example.invalid"]
+    #expect(try chats(["contact": .string("Fixture")], keys: keys) == ["chat-1 false", "any;+;chat-group true"])
+    #expect(try chats(["contact": .string("Fixture"), "limit": .number(1)], keys: keys) == ["chat-1 false"])
+}

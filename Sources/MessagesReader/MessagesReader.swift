@@ -34,7 +34,7 @@ public struct MessagesReader: Sendable {
             for row in try database.query("SELECT j.chat_id, h.id AS handle FROM chat_handle_join j JOIN handle h ON h.ROWID = j.handle_id ORDER BY h.ROWID") {
                 if case .integer(let chat) = row["chat_id"], let handle = row["handle"]?.string { participants[chat, default: []].append(handle) }
             }
-            var chats: [JSON] = []
+            var chats: [(group: Bool, json: JSON)] = []
             for row in rows {
                 guard case .integer(let chat) = row["row_id"] else { continue }
                 let handles = participants[chat] ?? []
@@ -42,10 +42,14 @@ public struct MessagesReader: Sendable {
                 var object = row.filter { $0.key != "row_id" }.mapValues(\.json)
                 object["last_message_date"] = Self.isoDate(row["last_message_date"])
                 object["participants"] = .array(handles.map { .object(["handle": .string($0)]) })
-                chats.append(.object(object))
-                if chats.count == limit { break }
+                // Group chat GUIDs carry ";+;". The count covers schemas that name them differently.
+                let group = handles.count > 1 || row["id"]?.string?.contains(";+;") == true
+                object["is_group"] = .bool(group)
+                chats.append((group, .object(object)))
             }
-            return .array(chats)
+            // A contact filter asks for a person: their own conversation comes before the groups they are in.
+            let ordered = contactKeys == nil ? chats : chats.filter { !$0.group } + chats.filter(\.group)
+            return .array(ordered.prefix(limit).map(\.json))
         }
         var parameters: [SQLValue] = []
         var predicate = "1 = 1"
@@ -55,7 +59,8 @@ public struct MessagesReader: Sendable {
         } else if tool != "messages_search" { throw AMCPError.invalid("Unknown Messages tool") }
         let search = tool == "messages_search" ? try arguments.requiredString("query") : nil
         let available = try database.columns("message")
-        let optional = ["associated_message_type", "associated_message_guid", "item_type", "balloon_bundle_id", "cache_has_attachments"].filter(available.contains)
+        let optional = ["associated_message_type", "associated_message_guid", "item_type", "balloon_bundle_id", "cache_has_attachments",
+                        "date_edited", "thread_originator_guid"].filter(available.contains)
         // A thread is read in date order. A search walks the whole table, so it pages on the primary key, which needs no index and no sort.
         // CROSS JOIN fixes the join order in SQLite: left to its own plan, the search sorted the whole table for every page.
         let byDate = search == nil
@@ -65,7 +70,7 @@ public struct MessagesReader: Sendable {
             position.row = row
         }
         let started = Date()
-        var results: [JSON] = []
+        var results: [(row: Int64, message: [String: JSON])] = []
         var seen: Set<Int64> = []
         var scanComplete = false
         // Search decodes attributed bodies too, so it cannot filter text in SQL without losing matches.
@@ -100,19 +105,41 @@ public struct MessagesReader: Sendable {
                 if let search, !(text?.localizedCaseInsensitiveContains(search) ?? false) { continue }
                 object["text"] = text.map(JSON.string) ?? .null
                 object["date"] = Self.isoDate(row["date"])
-                for (key, value) in Self.classification(row, hasText: text != nil) { object[key] = value }
-                results.append(.object(object))
+                for (key, value) in Self.classification(row, hasText: text != nil, decoded: object["decode_error"] == nil) { object[key] = value }
+                results.append((identifier, object))
                 if results.count == limit { break scan }
             }
         }
-        guard search != nil else { return .object(["messages": .array(results)]) }
+        let attachments = try attachments(of: results.map(\.row), in: database)
+        let messages = JSON.array(results.map { result in
+            var message = result.message
+            if let files = attachments[result.row] { message["attachments"] = .array(files) }
+            return .object(message)
+        })
+        guard search != nil else { return .object(["messages": messages]) }
         var response: [String: JSON] = [
-            "messages": .array(results), "scan_complete": .bool(scanComplete),
+            "messages": messages, "scan_complete": .bool(scanComplete),
             "search_scope": .string("Decodable text, newest first. Unsupported bodies cannot match."),
         ]
         // More rows remain: either the limit or the time budget stopped the scan.
         if !scanComplete { response["next_cursor"] = .string(String(position.row)) }
         return .object(response)
+    }
+
+    /// File name, type and size of each attachment. The file content is never read.
+    private func attachments(of rows: [Int64], in database: SQLiteSnapshot) throws -> [Int64: [JSON]] {
+        guard !rows.isEmpty, try database.columns("message_attachment_join").isSuperset(of: ["message_id", "attachment_id"]),
+              try database.columns("attachment").isSuperset(of: ["transfer_name", "mime_type", "uti", "total_bytes"]) else { return [:] }
+        var result: [Int64: [JSON]] = [:]
+        for row in try database.query("""
+            SELECT j.message_id, a.transfer_name, COALESCE(a.mime_type, a.uti) AS type, a.total_bytes
+            FROM message_attachment_join j JOIN attachment a ON a.ROWID = j.attachment_id
+            WHERE j.message_id IN (\(rows.map { _ in "?" }.joined(separator: ","))) ORDER BY a.ROWID
+            """, rows.map(SQLValue.integer)) {
+            guard case .integer(let message) = row["message_id"] else { continue }
+            result[message, default: []].append(.object(["name": row["transfer_name"]?.json ?? .null, "type": row["type"]?.json ?? .null, "bytes": row["total_bytes"]?.json ?? .null]))
+        }
+        return result
     }
 
     /// Stops a search before the helper deadline. The caller continues with `next_cursor`.
@@ -128,9 +155,10 @@ public struct MessagesReader: Sendable {
     }
 
     /// What kind of row this is. Without it, tapbacks, group events and app content look like empty or odd messages.
-    static func classification(_ row: [String: SQLValue], hasText: Bool) -> [String: JSON] {
+    static func classification(_ row: [String: SQLValue], hasText: Bool, decoded: Bool = true) -> [String: JSON] {
         func integer(_ key: String) -> Int64? { if case .integer(let value) = row[key] { value } else { nil } }
         var result: [String: JSON] = ["kind": .string("message")]
+        let edited = (integer("date_edited") ?? 0) != 0
         if let type = integer("associated_message_type"), (2000...3007).contains(type) {
             let names = ["loved", "liked", "disliked", "laughed", "emphasized", "questioned", "emoji", "sticker"]
             let index = Int(type % 1000)
@@ -147,7 +175,12 @@ public struct MessagesReader: Sendable {
             if !hasText { result["kind"] = .string("app") }
         } else if !hasText, integer("cache_has_attachments") == 1 {
             result["kind"] = .string("attachment")
+        } else if !hasText, decoded, edited {
+            // shortcut: unsent is inferred from an edit date with no text left; read message_summary_info if a partly unsent message must be exact.
+            result["kind"] = .string("unsent")
         }
+        if hasText, edited { result["edited"] = .bool(true) }
+        if let original = row["thread_originator_guid"]?.string, !original.isEmpty { result["reply_to"] = .string(original) }
         if integer("cache_has_attachments") == 1 { result["has_attachments"] = .bool(true) }
         return result
     }
