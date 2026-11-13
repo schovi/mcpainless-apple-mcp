@@ -82,6 +82,11 @@ struct CLI {
         case ["config"]:
             let data = try JSONEncoder().encode(Policy.load(from: paths.policy))
             print(String(decoding: data, as: UTF8.self))
+        case ["config", "send-confirmation", "on"], ["config", "send-confirmation", "off"]:
+            var policy = try Policy.load(from: paths.policy)
+            policy.confirmSend = arguments[2] == "on"
+            try policy.save(to: paths.policy)
+            print("send-confirmation: \(arguments[2])")
         case let values where values.count == 3 && values[0] == "config":
             guard let domain = Domain(rawValue: values[1]), let mode = Mode(rawValue: values[2]) else {
                 throw AMCPError.invalid("Usage: amcp config <reminders|notes|messages|contacts> <off|read|write>")
@@ -99,7 +104,9 @@ struct CLI {
                 amcp live-smoke [--in-process|--helpers]
                 amcp doctor [--in-process|--helpers|--mcp-config claude]
                 amcp config [<reminders|notes|messages|contacts> <off|read|write>]
-                Write mode enables Reminders create, update and complete, and Messages send with a confirmation dialog.
+                amcp config send-confirmation <on|off>
+                Write mode enables Reminders create, update and complete, and Messages send.
+                send-confirmation off sends each message at once, with no dialog. Use it only on a Mac with no person at the screen.
                 Notes and Contacts remain read-only.
                 """)
         default: throw AMCPError.invalid("Unknown command. Run amcp --help")

@@ -60,7 +60,7 @@ public actor Application {
                 contactKeys = index.keys(matchingName: contact).sorted()
             }
             var result: JSON
-            if tool == "messages_send" { result = try await send(arguments, index: index) }
+            if tool == "messages_send" { result = try await send(arguments, index: index, confirm: policy.confirmSend) }
             else if route.domain == .contacts {
                 let query = try arguments.requiredString("query"), limit = try arguments.limit()
                 result = .array(try await contactIndex { !$0.search(query, limit: 1).isEmpty }.search(query, limit: limit).map(\.json))
@@ -105,7 +105,9 @@ public actor Application {
         }
         var domains: [String: JSON] = [:]
         for (domain, status) in zip(checked, statuses.withLock { $0 }) {
-            domains[domain.rawValue] = .object(["mode": .string(policy.mode(for: domain).rawValue), "status": .string(status)])
+            var details: [String: JSON] = ["mode": .string(policy.mode(for: domain).rawValue), "status": .string(status)]
+            if domain == .messages, policy.messages == .write { details["send_confirmation"] = .bool(policy.confirmSend) }
+            domains[domain.rawValue] = .object(details)
         }
         return .object(["executor": .string(ProcessInfo.processInfo.processName), "domains": .object(domains), "permission_prompts": .bool(false), "architecture": .string(bridge == nil ? "in-process; TCC attribution unverified" : "subprocess helpers; responsible TCC identity depends on launcher")])
     }
@@ -122,7 +124,7 @@ public actor Application {
     }
 
     /// Resolve, confirm, send, then report only what Messages recorded. An uncertain send is never repeated.
-    private func send(_ arguments: Arguments, index: ContactIndex?) async throws -> JSON {
+    private func send(_ arguments: Arguments, index: ContactIndex?, confirm: Bool) async throws -> JSON {
         guard let sender else { throw AMCPError.unavailable("Sending needs the AMCP background service; open AMCP.app") }
         let bridge = self.bridge, source = paths.messages
         let reader: @Sendable (JSON) throws -> JSON = { stage in
@@ -136,10 +138,10 @@ public actor Application {
         let people = handles.compactMap(\.string).map { handle in index?.name(for: handle).map { "\($0) (\(handle))" } ?? handle }.joined(separator: ", ")
         let preview = SendPreview(title: target["name"]?.string ?? people, detail: "\(people) · \(mode == "chat" ? "group conversation" : service)", text: text)
         // The dialog can stay open for most of a minute; keep that wait off the actor and the cooperative pool.
-        let confirmed = try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Bool, any Error>) in
+        let confirmed = try await !confirm ? true : withCheckedThrowingContinuation { (continuation: CheckedContinuation<Bool, any Error>) in
             DispatchQueue.global().async { continuation.resume(with: Result { try sender.confirm(preview) }) }
         }
-        try await audit.append(AuditEvent(tool: "messages_send", backend: "applescript", result: confirmed ? "confirmed" : "declined"))
+        try await audit.append(AuditEvent(tool: "messages_send", backend: "applescript", result: !confirm ? "unconfirmed" : confirmed ? "confirmed" : "declined"))
         guard confirmed else {
             throw AMCPError.denied("The person at the Mac did not confirm this message. Nothing was sent. Do not send it again unless they ask.")
         }

@@ -116,10 +116,12 @@ The reader helper resolves the target from a private copy and records the highes
 A one-person chat is addressed by its handle. On macOS 26 a send to such a chat id can report success and deliver nothing.
 The daemon then runs the bundled `amcpd --confirm-send`, which shows recipient, service and full text.
 After a click on Send the daemon runs `/usr/bin/osascript` with the fixed template in `MessageSender.script`.
+With `confirmSend: false` in the policy the daemon skips the dialog and runs the script at once, for a Mac with no person at the screen.
+The audit log then records `unconfirmed`, `amcp_status` reports `send_confirmation: false`, and the tool description tells the model that nobody confirms.
 The reader then looks for a new outgoing row with the same text for that chat or handle, for up to 8 seconds.
 Status is `delivered`, `sent`, `pending` or `failed` from that row. No row gives `outcome_unknown`.
 A row without a conversation is reported as `failed`. A script error with no row is an error that says nothing was sent.
-No recipient allowlist or rate limit exists; the dialog is the control. Attachments are not supported.
+No recipient allowlist or rate limit exists; the dialog is the control, and without it the policy switch is the only one. Attachments are not supported.
 Tests replace the dialog and the script. No real message, live dialog answer or Automation grant ran during implementation.
 The template compiles against the Messages dictionary of macOS 27.0.1. Its behavior on macOS 14, 15 and 26, and group sends by chat id, are unverified.
 Onboarding UI is implemented, but its real consent dialogs and interactive appearance/accessibility checks remain manual.

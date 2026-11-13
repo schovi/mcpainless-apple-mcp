@@ -14,6 +14,8 @@ Contacts has no write mode. `contacts_search` returns names, phone numbers and e
 Write enables Reminders create, update and complete, and Messages send. No delete tool exists.
 Every send needs a click on Send in a native dialog that shows the recipient and the full text. The MCP client cannot answer that dialog.
 Return does not confirm, an unanswered dialog expires after 45 seconds, and both count as declined.
+**Ask before every message** can be switched off in the Messages card, or with `amcp config send-confirmation off`. No MCP tool changes it.
+Then every send leaves at once and no person sees it first. Text that the client reads in a message, note or reminder can then cause a send.
 The send script is a fixed template; recipient and text arrive as arguments, never as script source.
 AMCP reports a send from the outgoing row that Messages records, and never repeats a send whose outcome is unknown.
 Reminders writes persist through EventKit without a confirmation dialog after explicit write enablement.

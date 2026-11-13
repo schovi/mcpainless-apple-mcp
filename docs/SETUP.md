@@ -47,6 +47,10 @@ Enable **Allow sending messages** in the Messages card, save, then click **Reque
 macOS asks once to let AMCP control Messages. That request sends no message.
 Every later send shows a dialog with the recipient and the full text. Nothing leaves until you click **Send**.
 Return does not confirm. The dialog expires after 45 seconds and then counts as declined.
+
+On a Mac with no person at the screen nobody can click **Send**, so every send is declined.
+For that Mac, switch off **Ask before every message** and save, or run `amcp config send-confirmation off`.
+Every message then leaves as soon as the MCP client sends it. Leave the switch on for a Mac that you sit at.
 If macOS shows no prompt, use **Open Settings…** in the same row and enable Messages under AMCP.
 
 ## Full Disk Access

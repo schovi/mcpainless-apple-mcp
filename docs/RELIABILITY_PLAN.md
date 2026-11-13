@@ -206,7 +206,7 @@ Principles: no Save button, no manual restart, no step order to remember, plain 
 ### Phase 8. Messages send (done, see `DESIGN.md`)
 
 1. `messages_send(chat_id | to, text, service?)`. Policy `messages: write`, off by default.
-2. `amcpd --confirm-send` shows a native confirmation with recipient and full text. The model cannot answer it.
+2. `amcpd --confirm-send` shows a native confirmation with recipient and full text. The model cannot answer it. `confirmSend: false` skips it.
 3. The daemon runs `/usr/bin/osascript` with a fixed template. No separate actor helper: osascript is the process that sends events, and it reads no database.
 4. The reader polls a snapshot up to 8 s for the outgoing row. Status is `delivered`, `sent`, `pending`, `failed` or `outcome_unknown`. Never retried.
 5. Left out: recipient allowlist and rate limit. The dialog covers both. Add them when a real case shows up.

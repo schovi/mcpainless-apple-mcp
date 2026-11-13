@@ -40,10 +40,16 @@ struct SetupView: View {
                             get: { model.selection.messages == .write },
                             set: { model.selection.messages = $0 ? .write : .read }
                         ))
-                        .help("AMCP shows every message in a dialog. Nothing is sent until you click Send.")
+                        .help("Enables the send tool. The switch below controls the confirmation dialog.")
                         fullDiskAccessRow(.messages, sharedWith: "Notes")
                         if model.selection.messages == .write {
-                            permissionRow("Control of Messages", detail: "macOS asks once. AMCP still asks you before every message.",
+                            Toggle(isOn: $model.selection.confirmSend) {
+                                Text("Ask before every message")
+                                Text(model.selection.confirmSend ? "A dialog shows the recipient and the text. Nothing is sent until you click Send."
+                                     : "A message leaves as soon as the MCP client sends it. Nobody sees it first. Use this only on a Mac with no person at the screen.")
+                                    .font(.callout).foregroundStyle(model.selection.confirmSend ? AnyShapeStyle(.secondary) : AnyShapeStyle(.orange))
+                            }
+                            permissionRow("Control of Messages", detail: model.selection.confirmSend ? "macOS asks once. AMCP still asks you before every message." : "macOS asks once.",
                                           granted: false, enabled: model.canRequestMessagesControl,
                                           request: { await model.requestMessagesAccess() }, settings: .automation)
                         }

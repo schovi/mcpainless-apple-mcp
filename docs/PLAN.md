@@ -82,7 +82,7 @@ Onboarding:
 
 ## Security model
 - Read-only default; write and send enabled explicitly per domain.
-- Modes per domain: `off`, `read`, `write`, `write+confirm`. Messages is always `confirm`.
+- Modes per domain: `off`, `read`, `write`, `write+confirm`. Messages confirms by default; `confirmSend: false` is an explicit choice for a Mac with no person at the screen.
 - Send confirmation is a native dialog from the Actor, outside the LLM.
 - No string-built scripts: compiled `.scpt` templates with `on run argv`, parameters as arguments.
 - Optional recipient allowlist and send rate limit.

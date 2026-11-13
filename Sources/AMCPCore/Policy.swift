@@ -8,6 +8,8 @@ public struct Policy: Codable, Sendable {
     public var notes: Mode = .read
     public var messages: Mode = .read
     public var contacts: Mode = .read
+    /// Off: `messages_send` sends at once and no person sees the message first. For a Mac with nobody at the screen.
+    public var confirmSend = true
     public init() {}
     public init(from decoder: any Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
@@ -16,6 +18,7 @@ public struct Policy: Codable, Sendable {
         messages = try container.decode(Mode.self, forKey: .messages)
         // Policies saved before Contacts existed keep working with the default.
         contacts = try container.decodeIfPresent(Mode.self, forKey: .contacts) ?? .read
+        confirmSend = try container.decodeIfPresent(Bool.self, forKey: .confirmSend) ?? true
     }
     public func mode(for domain: Domain) -> Mode {
         switch domain {

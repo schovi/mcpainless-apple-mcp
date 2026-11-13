@@ -5,7 +5,7 @@ public enum SetupBundle {
     public static let identifier = "cz.schovi.amcp"
     public static let executables = ["amcp", "amcpd", "amcp-reader-helper", "amcp-reminders-helper", "amcp-contacts-helper"]
     public static let remindersUsage = "AMCP needs access to expose your reminders locally. Changes require enabling Reminders writes in AMCP."
-    public static let messagesUsage = "AMCP sends a message through Messages only after you confirm it in a dialog."
+    public static let messagesUsage = "AMCP sends messages through Messages when you allow sending in its settings."
     public static let contactsUsage = "AMCP reads your contacts locally to show names for message senders and to search contacts. It never changes contacts."
 
     public static func prepare(sourceDirectory: URL, paths: DataPaths) throws -> URL {

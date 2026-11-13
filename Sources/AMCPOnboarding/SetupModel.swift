@@ -86,7 +86,7 @@ public final class SetupModel: ObservableObject {
         self.stopBackgroundService = stopBackgroundService ?? { try AgentInstallation.stop() }
     }
     public var hasUnsavedChanges: Bool {
-        [Domain.reminders, .notes, .messages, .contacts].contains { selection.mode(for: $0) != savedPolicy.mode(for: $0) }
+        selection.confirmSend != savedPolicy.confirmSend || [Domain.reminders, .notes, .messages, .contacts].contains { selection.mode(for: $0) != savedPolicy.mode(for: $0) }
     }
     public var needsFullDiskAccess: Bool { selection.notes != .off || selection.messages != .off }
     public var canRequestReminders: Bool { !busy && !hasUnsavedChanges && savedPolicy.reminders != .off }
@@ -164,7 +164,7 @@ public final class SetupModel: ObservableObject {
             guard try Policy.load(from: paths.policy).messages == .write else { throw AMCPError.denied("Sending messages is disabled in policy") }
             let request = requestMessagesControl
             let granted = try await Task.detached { try request() }.value
-            message = granted ? "AMCP can control Messages. Every message still needs your confirmation." : "Control of Messages was not allowed. You can change it in Automation Settings."
+            message = granted ? "AMCP can control Messages.\(savedPolicy.confirmSend ? " Every message still needs your confirmation." : "")" : "Control of Messages was not allowed. You can change it in Automation Settings."
         } catch { self.error = error.localizedDescription }
     }
     public func startService() async {

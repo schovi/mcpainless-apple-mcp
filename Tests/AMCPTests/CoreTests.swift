@@ -37,6 +37,9 @@ func fixture(_ name: String) -> URL {
     try policy.set(.notes, .off)
     try policy.save(to: file)
     #expect(try Policy.load(from: file).notes == .off)
+    // A policy saved before the switch existed keeps the confirmation dialog.
+    try Data(#"{"reminders":"read","notes":"read","messages":"write"}"#.utf8).write(to: file)
+    #expect(try Policy.load(from: file).confirmSend)
     #expect(try FileManager.default.attributesOfItem(atPath: file.path)[.posixPermissions] as? Int == 0o600)
     try Data("{\"notes\":\"typo\"}".utf8).write(to: file)
     #expect(throws: (any Error).self) { try Policy.load(from: file) }

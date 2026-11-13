@@ -26,5 +26,6 @@ No HTTP endpoint exists in this build.
 | Threat | Current control | Remaining risk |
 |---|---|---|
 | Client sends a message the person did not intend | Send is off by default; every message needs a click in a native dialog with recipient and full text | A person who clicks Send without reading. Any process of the same user can script Messages itself |
+| Confirmation is switched off and injected text asks the client to send | Off is an explicit choice in the settings window or the CLI, never the default and never an MCP tool. The tool description tells the model that nobody confirms. The audit log records `unconfirmed` | The client model is the only judge of each message. Read and send together can leak private content to any recipient. No allowlist or rate limit exists |
 | Injected text becomes script source | Fixed AppleScript template, arguments only, script read from stdin | None known |
 | False success or duplicate send | Status comes from the recorded outgoing row; an unknown outcome is never retried | A message that Messages records later than 8 seconds reports `outcome_unknown` |
