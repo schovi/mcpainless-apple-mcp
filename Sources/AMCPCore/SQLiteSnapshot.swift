@@ -21,9 +21,10 @@ public final class SQLiteSnapshot {
     private var database: OpaquePointer?
     private let directory: URL
     public static let copyAttempts = 5
-    public convenience init(source: URL) throws { try self.init(source: source, afterCopy: { _ in }) }
+    /// `verify` runs an integrity check that reads the whole copy. A schema check does not need it.
+    public convenience init(source: URL, verify: Bool = true) throws { try self.init(source: source, verify: verify, afterCopy: { _ in }) }
     /// `afterCopy` runs after each copy attempt, before the source is compared again. Tests use it to change the source.
-    init(source: URL, afterCopy: (Int) throws -> Void) throws {
+    init(source: URL, verify: Bool = true, afterCopy: (Int) throws -> Void) throws {
         directory = FileManager.default.temporaryDirectory.appendingPathComponent("amcp-\(UUID().uuidString)")
         try privateDirectory(directory)
         do {
@@ -50,7 +51,7 @@ public final class SQLiteSnapshot {
                 throw AMCPError.unavailable("Cannot open database copy")
             }
             try execute("PRAGMA query_only = ON")
-            guard try query("PRAGMA quick_check").first?["quick_check"]?.string == "ok" else {
+            guard try !verify || query("PRAGMA quick_check").first?["quick_check"]?.string == "ok" else {
                 throw AMCPError.unavailable("Database copy failed integrity check")
             }
         } catch {

@@ -82,3 +82,29 @@ private actor SlowOutputTransport: Transport {
     }
     #expect(!stopped && !restored)
 }
+
+@Test func contactCacheServesAnOldIndexAtOnceAndReplacesItInTheBackground() async throws {
+    let loads = Counter()
+    let load: @Sendable () throws -> ContactIndex = {
+        ContactIndex([ContactRecord(id: "1", name: "Load \(loads.increment())", phones: [], emails: [])])
+    }
+    // With no lifetime, every index is old as soon as it is stored.
+    let cache = ContactCache(lifetime: 0)
+    #expect(try await cache.index(key: "k", load: load).records.first?.name == "Load 1")
+    #expect(try await cache.index(key: "k", load: load).records.first?.name == "Load 1")
+    for _ in 0..<200 where loads.value < 2 { try await Task.sleep(for: .milliseconds(10)) }
+    #expect(loads.value == 2)
+    // A caller that cannot accept an old index waits for a new one.
+    #expect(try await cache.index(key: "k", maximumAge: 0, load: load).records.first?.name == "Load 3")
+    // A failed background load keeps the index the cache already has.
+    #expect(try await cache.index(key: "k") { throw AMCPError.unavailable("down") }.records.first?.name == "Load 3")
+    try await Task.sleep(for: .milliseconds(50))
+    #expect(try await cache.index(key: "k", load: load).records.first?.name == "Load 3")
+}
+
+private final class Counter: @unchecked Sendable {
+    private let lock = NSLock()
+    private var count = 0
+    var value: Int { lock.withLock { count } }
+    func increment() -> Int { lock.withLock { count += 1; return count } }
+}

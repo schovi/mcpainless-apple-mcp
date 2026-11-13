@@ -166,6 +166,7 @@ private func startDaemon(_ environment: [String: String], socket: URL) async thr
     let environment = ProcessInfo.processInfo.environment.merging([
         "AMCP_DATA_DIR": directory.path, "AMCP_SOCKET_PATH": socket.path, "AMCP_DAEMON_WAIT_SECONDS": "0.3",
         "AMCP_MESSAGES_DB": fixture("chat.db").path, "AMCP_NOTES_DB": fixture("NoteStore.sqlite").path,
+        "AMCP_CONTACTS_FILE": fixture("contacts.json").path,
     ]) { _, value in value }
     let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
     let shim = Process()

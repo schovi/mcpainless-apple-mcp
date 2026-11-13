@@ -1,4 +1,5 @@
 import Foundation
+import os
 import AMCPCore
 import RemindersBackend
 import MessagesReader
@@ -48,19 +49,21 @@ public actor Application {
             backend = route.backend
             try route.validate(arguments)
             var index: ContactIndex?
+            let contact = arguments["contact"]?.string
             if route.domain == .messages, policy.contacts != .off {
-                do { index = try await contactIndex() }
-                catch { if arguments["contact"] != nil { throw error } } // Names are optional; a contact filter is not.
+                do { index = try await contactIndex { index in contact.map { !index.keys(matchingName: $0).isEmpty } ?? true } }
+                catch { if contact != nil { throw error } } // Names are optional; a contact filter is not.
             }
             var contactKeys: [String]?
-            if let contact = arguments["contact"]?.string {
+            if let contact {
                 guard let index else { throw AMCPError.denied("contact filter requires Contacts in policy") }
                 contactKeys = index.keys(matchingName: contact).sorted()
             }
             var result: JSON
             if tool == "messages_send" { result = try await send(arguments, index: index) }
             else if route.domain == .contacts {
-                result = .array(try await contactIndex().search(try arguments.requiredString("query"), limit: try arguments.limit()).map(\.json))
+                let query = try arguments.requiredString("query"), limit = try arguments.limit()
+                result = .array(try await contactIndex { !$0.search(query, limit: 1).isEmpty }.search(query, limit: limit).map(\.json))
             }
             else if let bridge, route.domain != .system {
                 result = try bridge.call(BackendRequest(tool: tool, arguments: arguments, contactKeys: contactKeys), domain: route.domain)
@@ -92,24 +95,30 @@ public actor Application {
     }
     public func doctor() throws -> JSON {
         let policy = try Policy.load(from: paths.policy)
+        let checked = [Domain.reminders, .notes, .messages, .contacts]
+        let statuses = OSAllocatedUnfairLock(initialState: [String](repeating: "off", count: checked.count))
+        // Each check starts a helper process. Side by side, the slowest one sets the time instead of the sum.
+        DispatchQueue.concurrentPerform(iterations: checked.count) { index in
+            guard policy.mode(for: checked[index]) != .off else { return }
+            let status = status(of: checked[index])
+            statuses.withLock { $0[index] = status }
+        }
         var domains: [String: JSON] = [:]
-        for domain in [Domain.reminders, .notes, .messages, .contacts] {
-            var status = "off"
-            if policy.mode(for: domain) != .off {
-                do {
-                    switch domain {
-                    case .reminders: status = try bridge?.call(BackendRequest(tool: "reminders_lists", checkOnly: true), domain: .reminders).string ?? RemindersBackend.authorization()
-                    case .notes: try check(.notes); status = "ok"
-                    case .messages: try check(.messages); status = "ok"
-                    case .contacts: status = try bridge?.call(BackendRequest(tool: "contacts_search", checkOnly: true), domain: .contacts).string ?? ContactsBackend.authorization(file: paths.contacts)
-                    case .system: break
-                    }
-                } catch let error as AMCPError { status = error.localizedDescription }
-                catch { status = "Database missing or inaccessible; check Full Disk Access and file location" }
-            }
+        for (domain, status) in zip(checked, statuses.withLock { $0 }) {
             domains[domain.rawValue] = .object(["mode": .string(policy.mode(for: domain).rawValue), "status": .string(status)])
         }
         return .object(["executor": .string(ProcessInfo.processInfo.processName), "domains": .object(domains), "permission_prompts": .bool(false), "architecture": .string(bridge == nil ? "in-process; TCC attribution unverified" : "subprocess helpers; responsible TCC identity depends on launcher")])
+    }
+
+    private nonisolated func status(of domain: Domain) -> String {
+        do {
+            switch domain {
+            case .reminders: return try bridge?.call(BackendRequest(tool: "reminders_lists", checkOnly: true), domain: .reminders).string ?? RemindersBackend.authorization()
+            case .contacts: return try bridge?.call(BackendRequest(tool: "contacts_search", checkOnly: true), domain: .contacts).string ?? ContactsBackend.authorization(file: paths.contacts)
+            default: try check(domain); return "ok"
+            }
+        } catch let error as AMCPError { return error.localizedDescription }
+        catch { return "Database missing or inaccessible; check Full Disk Access and file location" }
     }
 
     /// Resolve, confirm, send, then report only what Messages recorded. An uncertain send is never repeated.
@@ -154,12 +163,19 @@ public actor Application {
         return .object(["status": .string("outcome_unknown"), "note": .string("Messages accepted the request but recorded no outgoing message yet. It may still send. Ask the person to check the Messages app. Do not send again.")])
     }
 
-    private func contactIndex() async throws -> ContactIndex {
-        let bridge = self.bridge, file = paths.contacts
-        return try await ContactCache.shared.index(key: "\(paths.root.path)|\(file?.path ?? "system")|\(bridge == nil)") {
+    /// The cached index can lack a contact added since it was loaded. When `found` fails on it, Contacts is read again before "not found" is reported.
+    private func contactIndex(found: (ContactIndex) -> Bool = { _ in true }) async throws -> ContactIndex {
+        let bridge = self.bridge, file = paths.contacts, key = "\(paths.root.path)|\(file?.path ?? "system")|\(bridge == nil)"
+        let load: @Sendable () throws -> ContactIndex = {
             if let bridge { return try ContactIndex(json: bridge.call(BackendRequest(tool: "contacts_search", exportContacts: true), domain: .contacts)) }
             return ContactIndex(try ContactsBackend.records(file: file))
         }
+        let index = try await ContactCache.shared.index(key: key, load: load)
+        return found(index) ? index : try await ContactCache.shared.index(key: key, maximumAge: ContactCache.shared.lifetime, load: load)
+    }
+    /// Loads contact names before the first request needs them.
+    public func warmContacts() async {
+        if (try? Policy.load(from: paths.policy))?.contacts != .off { _ = try? await contactIndex() }
     }
     /// Adds names to `messages_chats` participants and to incoming message senders.
     static func addingContactNames(_ value: JSON, index: ContactIndex) -> JSON {
@@ -186,7 +202,7 @@ public actor Application {
         default: return value
         }
     }
-    private func check(_ domain: Domain) throws {
+    private nonisolated func check(_ domain: Domain) throws {
         if let bridge {
             _ = try bridge.call(BackendRequest(tool: domain == .notes ? "notes_folders" : "messages_chats", checkOnly: true), domain: domain)
         } else if domain == .notes { try NotesReader(source: paths.notes).check() }

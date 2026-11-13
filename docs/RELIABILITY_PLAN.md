@@ -25,7 +25,7 @@ Evidence from this Mac (macOS 27.0.1), the code, and web research. Sources are a
 | Live `amcp doctor` through the daemon | 1.8 s |
 | Live count probe, 3 tools | 2.2 s. `chat.db` is 151 MB |
 | Same calls on synthetic fixtures | 20-35 ms per call. Process spawn and IPC are not the cost. Real data is |
-| `PRAGMA quick_check` on a 154 MB synthetic database | 0.06 s. Not the bottleneck |
+| `PRAGMA quick_check` on a 154 MB synthetic database | 0.06 s. On the real 151 MB `chat.db` it takes 0.8 s, which is most of a Messages read |
 | Private copy without a valid `-shm` | Opens read-only and sees all WAL rows. A copy without `-wal` silently loses rows |
 | Installed signature | `Apple Development` certificate. The designated requirement pins that certificate's name |
 | Installed bundle | Has no `amcp-contacts-helper`. It predates the Contacts commit |

@@ -67,6 +67,8 @@ A log failure after a Reminders save cannot roll back that save; check the remin
 Readers copy the database and existing `-wal`/`-shm` files into a random mode-0700 directory.
 Files use mode 0600. Source metadata must remain unchanged during copying.
 Readers open only that copy with `SQLITE_OPEN_READONLY`, enable `query_only`, and run `quick_check`.
+The Messages schema check skips `quick_check`: it reads no content, and the check took 0.8 seconds on a real 151 MB library.
+`amcp_status` runs its four domain checks side by side.
 A copy that overlaps a write is retaken up to five times; an invalid copy fails as unavailable, never as an unsupported schema. Cleanup removes temporary files on normal completion.
 An abrupt process termination can leave copies behind; this build provides no crash cleanup or secure erasure.
 These checks reduce copy races; they do not create an atomic snapshot of a running application's files.
@@ -88,7 +90,8 @@ The optional columns behind `kind` are detected per database. Placeholder charac
 Edits, unsent messages, replies and attachment details are deferred.
 Search pages on the message row id with a fixed join order, lists each message once, and stops after 20 seconds.
 An unfinished search returns `scan_complete: false` and `next_cursor`. A full scan of 300,000 synthetic messages takes 2 seconds; the earlier query plan did not finish in 60.
-The daemon keeps the contact index for two minutes, because reading every contact took 3.4 seconds on a real library and every Messages call needs the names.
+The daemon loads the contact index at start, because reading every contact took 3.4 seconds on a real library and every Messages call needs the names.
+An index older than two minutes is still served at once and replaced in the background. A lookup that finds nothing in such an index waits for a new one.
 Child processes are awaited with a bounded wait: `Process.waitUntilExit` was seen to block after the child had exited.
 
 ## Verification and deferred work

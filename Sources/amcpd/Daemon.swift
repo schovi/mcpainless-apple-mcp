@@ -53,6 +53,7 @@ struct Daemon {
                 FileHandle.standardError.write(Data("amcpd: executable replaced by an update; restarting\n".utf8))
                 exit(0)
             }
+            Task.detached { await Application(paths: paths, helperDirectory: directory).warmContacts() }
             var failures = 0
             while true {
                 let connection: Int32

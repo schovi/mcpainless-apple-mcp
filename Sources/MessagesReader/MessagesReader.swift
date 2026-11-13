@@ -4,8 +4,8 @@ import AMCPCore
 public struct MessagesReader: Sendable {
     public let source: URL
     public init(source: URL) { self.source = source }
-    func open() throws -> SQLiteSnapshot {
-        let database = try SQLiteSnapshot(source: source)
+    func open(verify: Bool = true) throws -> SQLiteSnapshot {
+        let database = try SQLiteSnapshot(source: source, verify: verify)
         try database.require("chat", ["guid", "display_name", "chat_identifier"])
         try database.require("message", ["guid", "text", "attributedBody", "date", "is_from_me", "is_read", "handle_id"])
         try database.require("handle", ["id"])
@@ -13,7 +13,8 @@ public struct MessagesReader: Sendable {
         try database.require("chat_handle_join", ["chat_id", "handle_id"])
         return database
     }
-    public func check() throws { _ = try open() }
+    /// Answers only whether the schema is readable, so it skips the integrity check that a content read needs.
+    public func check() throws { _ = try open(verify: false) }
     /// `contactKeys` are `ContactIndex` keys the daemon resolved from the `contact` argument.
     public func call(_ tool: String, arguments: Arguments, contactKeys: Set<String>? = nil) throws -> JSON {
         let database = try open()
