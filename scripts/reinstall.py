@@ -92,6 +92,8 @@ def install(applications_directory, identity):
         with (destination / 'Contents/Info.plist').open('rb') as source:
             if plistlib.load(source).get('CFBundleIdentifier') != IDENTIFIER:
                 raise RuntimeError('Refusing to replace an unrelated application')
+    if not (ROOT / '.build/release/amcp').exists():
+        raise RuntimeError('No release build found. Run make build first.')
     with tempfile.TemporaryDirectory(prefix='amcp-install-') as directory:
         environment = os.environ | {'AMCP_DATA_DIR': directory}
         result = subprocess.check_output([str(ROOT / '.build/release/amcp'), 'setup', '--prepare'], env=environment, text=True)
