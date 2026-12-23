@@ -28,7 +28,7 @@ public enum DaemonClient {
             throw AMCPError.unavailable("Daemon response exceeds limit")
         }
         try send(.object(["jsonrpc": .string("2.0"), "id": .number(1), "method": .string("initialize"), "params": .object([
-            "protocolVersion": .string("2025-06-18"), "capabilities": .object([:]), "clientInfo": .object(["name": .string("amcp-cli"), "version": .string("0.1.0")]),
+            "protocolVersion": .string("2025-06-18"), "capabilities": .object([:]), "clientInfo": .object(["name": .string("amcp-cli"), "version": .string(AMCPVersion.current)]),
         ])]))
         _ = try receive()
         try send(.object(["jsonrpc": .string("2.0"), "method": .string("notifications/initialized")]))

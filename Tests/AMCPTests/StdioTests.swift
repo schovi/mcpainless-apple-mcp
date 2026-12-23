@@ -41,7 +41,7 @@ import AMCPCore
     let initialized = try #require(responses.first { $0["id"] as? Int == 1 }?["result"] as? [String: Any])
     #expect(initialized["protocolVersion"] as? String == "2025-06-18")
     let listing = try #require(responses.first { $0["id"] as? Int == 2 }?["result"] as? [String: Any])
-    #expect((listing["tools"] as? [Any])?.count == 12)
+    #expect((listing["tools"] as? [Any])?.count == 13)
     for identifier in [3, 4] {
         let result = try #require(responses.first { $0["id"] as? Int == identifier }?["result"] as? [String: Any])
         #expect(result["isError"] as? Bool == false)

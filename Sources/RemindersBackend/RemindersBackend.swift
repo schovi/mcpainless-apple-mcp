@@ -36,7 +36,7 @@ public final class RemindersBackend {
     }
     public func call(_ tool: String, arguments: Arguments) async throws -> JSON {
         guard EKEventStore.authorizationStatus(for: .reminder) == .fullAccess else {
-            throw AMCPError.denied("Reminders full access required; this build never requests TCC permissions")
+            throw AMCPError.denied("AMCP has no access to Reminders. Open AMCP.app and click Request Access in the Reminders card.")
         }
         let store: EKEventStore
         if let existing = self.store { store = existing }
@@ -45,8 +45,10 @@ public final class RemindersBackend {
             return try ReminderWriter.call(tool, arguments: arguments, store: EventKitWritingStore(store: store))
         }
         if tool == "reminders_lists" {
+            let preferred = store.defaultCalendarForNewReminders()?.calendarIdentifier
             return .array(store.calendars(for: .reminder).map { calendar in
-                .object(["id": .string(calendar.calendarIdentifier), "title": .string(calendar.title), "writable": .bool(calendar.allowsContentModifications)])
+                .object(["id": .string(calendar.calendarIdentifier), "title": .string(calendar.title), "writable": .bool(calendar.allowsContentModifications),
+                         "default": .bool(calendar.calendarIdentifier == preferred)])
             })
         }
         if tool == "reminders_get" {
@@ -60,13 +62,14 @@ public final class RemindersBackend {
         let calendars: [EKCalendar]?
         if let list = arguments["list_id"]?.string {
             guard let calendar = store.calendar(withIdentifier: list), calendar.allowedEntityTypes.contains(.reminder) else {
-                throw AMCPError.unavailable("Reminders list not found")
+                throw AMCPError.unavailable("Reminders list not found; list them with reminders_lists")
             }
             calendars = [calendar]
         } else { calendars = nil }
         let predicate = store.predicateForReminders(in: calendars)
         let query = arguments["query"]?.string
         let completed = arguments["completed"]?.boolean
+        let dueAfter = try arguments.date("due_after")?.date, dueBefore = try arguments.date("due_before")?.rangeEnd
         let limit = try arguments.limit()
         return try await withCheckedThrowingContinuation { continuation in
             store.fetchReminders(matching: predicate) { reminders in
@@ -75,8 +78,9 @@ public final class RemindersBackend {
                 }
                 let result = reminders.filter { reminder in
                     (completed == nil || reminder.isCompleted == completed) &&
-                    (query == nil || (reminder.title ?? "").localizedCaseInsensitiveContains(query!) ||
-                     (reminder.notes ?? "").localizedCaseInsensitiveContains(query!))
+                    isDue(ReminderSortKey(reminder).due, after: dueAfter, before: dueBefore) &&
+                    (query == nil || (reminder.title ?? "").localizedStandardContains(query!) ||
+                     (reminder.notes ?? "").localizedStandardContains(query!))
                 }.sorted { ReminderSortKey($0) < ReminderSortKey($1) }
                 continuation.resume(returning: .array(result.prefix(limit).map(Self.json)))
             }
@@ -85,24 +89,26 @@ public final class RemindersBackend {
     nonisolated static func json(_ reminder: EKReminder) -> JSON {
         var object: [String: JSON] = [
             "id": .string(reminder.calendarItemIdentifier),
-            "list_id": .string(reminder.calendar.calendarIdentifier),
+            "list_id": .string(reminder.calendar.calendarIdentifier), "list": .string(reminder.calendar.title),
             "title": .string(reminder.title ?? ""),
             "notes": reminder.notes.map(JSON.string) ?? .null,
             "completed": .bool(reminder.isCompleted),
-            "priority": .number(Double(reminder.priority)),
+            "priority": .string(ReminderDraft.priorityName(reminder.priority)),
+            "due": .null,
         ]
-        if let due = reminder.dueDateComponents {
-            object["due"] = .object([
-                "year": due.year.map { .number(Double($0)) } ?? .null,
-                "month": due.month.map { .number(Double($0)) } ?? .null,
-                "day": due.day.map { .number(Double($0)) } ?? .null,
-                "hour": due.hour.map { .number(Double($0)) } ?? .null,
-                "minute": due.minute.map { .number(Double($0)) } ?? .null,
-                "time_zone": due.timeZone.map { .string($0.identifier) } ?? .null,
-            ])
-        }
+        if let due = reminder.dueDateComponents, let date = Calendar.current.date(from: due) { object["due"] = .string(DateInput.text(date, dayOnly: due.hour == nil)) }
+        if let date = reminder.completionDate { object["completed_at"] = .string(DateInput.text(date)) }
+        if let url = reminder.url { object["url"] = .string(url.absoluteString) }
+        if reminder.hasRecurrenceRules { object["recurring"] = .bool(true) }
         return .object(object)
     }
+}
+
+/// `before` is exclusive. A reminder without a due date never matches a due filter.
+func isDue(_ due: Date?, after: Date?, before: Date?) -> Bool {
+    guard after != nil || before != nil else { return true }
+    guard let due else { return false }
+    return due >= after ?? .distantPast && due < before ?? .distantFuture
 }
 
 @MainActor
@@ -112,7 +118,8 @@ private struct EventKitWritingStore: ReminderWritingStore {
         guard let reminder = store.calendarItem(withIdentifier: identifier) as? EKReminder else {
             throw AMCPError.unavailable("Reminder not found")
         }
-        return ReminderDraft(title: reminder.title ?? "", notes: reminder.notes, completed: reminder.isCompleted, listID: reminder.calendar.calendarIdentifier)
+        return ReminderDraft(title: reminder.title ?? "", notes: reminder.notes, completed: reminder.isCompleted, listID: reminder.calendar.calendarIdentifier,
+                             due: reminder.dueDateComponents, priority: reminder.priority)
     }
     func save(_ draft: ReminderDraft, identifier: String?) throws -> JSON {
         let reminder: EKReminder
@@ -123,11 +130,13 @@ private struct EventKitWritingStore: ReminderWritingStore {
             reminder = existing
         } else {
             reminder = EKReminder(eventStore: store)
-            let calendar: EKCalendar?
-            if let listID = draft.listID { calendar = store.calendar(withIdentifier: listID) }
-            else { calendar = store.defaultCalendarForNewReminders() }
+        }
+        if identifier == nil || draft.listID != reminder.calendar.calendarIdentifier {
+            guard identifier == nil || reminder.calendar.allowsContentModifications else { throw AMCPError.denied("Reminders list is read-only") }
+            // A wrong list id must fail, not fall back to the default list.
+            let calendar = if let listID = draft.listID { store.calendar(withIdentifier: listID) } else { store.defaultCalendarForNewReminders() }
             guard let calendar, calendar.allowedEntityTypes.contains(.reminder) else {
-                throw AMCPError.unavailable("Writable Reminders list not found")
+                throw AMCPError.unavailable("Reminders list not found; list them with reminders_lists")
             }
             reminder.calendar = calendar
         }
@@ -135,7 +144,15 @@ private struct EventKitWritingStore: ReminderWritingStore {
         reminder.title = draft.title
         reminder.notes = draft.notes
         reminder.isCompleted = draft.completed
-        try store.save(reminder, commit: true)
+        reminder.priority = draft.priority
+        if reminder.dueDateComponents != draft.due {
+            reminder.dueDateComponents = draft.due
+            // Reminders notifies through an alarm, not through the due date. Location alarms stay.
+            for alarm in reminder.alarms ?? [] where alarm.absoluteDate != nil { reminder.removeAlarm(alarm) }
+            if let due = draft.due, due.hour != nil, let date = Calendar.current.date(from: due) { reminder.addAlarm(EKAlarm(absoluteDate: date)) }
+        }
+        do { try store.save(reminder, commit: true) }
+        catch { throw AMCPError.unavailable("Reminders did not save the change: \(error.localizedDescription)") }
         return RemindersBackend.json(reminder)
     }
 }

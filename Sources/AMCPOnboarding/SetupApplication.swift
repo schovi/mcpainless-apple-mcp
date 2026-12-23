@@ -135,7 +135,7 @@ private final class SetupDelegate: NSObject, NSApplicationDelegate, NSMenuItemVa
     }
     func validateMenuItem(_ item: NSMenuItem) -> Bool {
         switch item.action {
-        case #selector(requestReminders), #selector(openRemindersSettings): model.canRequestReminders
+        case #selector(requestReminders), #selector(openRemindersSettings): model.canRequest(.reminders)
         case #selector(openFullDiskAccess): model.canOpenFullDiskAccess
         case #selector(startService), #selector(checkAccess): !model.busy && !model.hasUnsavedChanges
         case #selector(saveSelections): !model.busy

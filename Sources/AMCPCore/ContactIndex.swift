@@ -43,14 +43,14 @@ public struct ContactIndex: Sendable {
     public func name(for handle: String) -> String? { Self.key(handle).flatMap { names[$0] } }
 
     public func keys(matchingName query: String) -> Set<String> {
-        records.filter { $0.name.localizedCaseInsensitiveContains(query) }.reduce(into: Set<String>()) { $0.formUnion($1.keys) }
+        records.filter { $0.name.localizedStandardContains(query) }.reduce(into: Set<String>()) { $0.formUnion($1.keys) }
     }
 
     /// Matches a name fragment, or a phone number or email in any format.
     public func search(_ query: String, limit: Int) -> [ContactRecord] {
         let key = Self.key(query)
         return Array(records.filter { record in
-            record.name.localizedCaseInsensitiveContains(query) || key.map(record.keys.contains) == true
+            record.name.localizedStandardContains(query) || key.map(record.keys.contains) == true
         }.prefix(limit))
     }
 

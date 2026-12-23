@@ -76,7 +76,7 @@ struct CLI {
             print(try await Application(paths: paths).liveSmoke().encoded())
         case ["doctor", "--mcp-config", "claude"]:
             print(try JSON.object(["mcpServers": .object(["amcp": .object([
-                "command": .string(URL(fileURLWithPath: CommandLine.arguments[0]).standardizedFileURL.path),
+                "command": .string(directory.appendingPathComponent("amcp").path),
                 "args": .array([.string("serve"), .string("--stdio")]),
             ])])]).encoded())
         case ["config"]:
@@ -89,12 +89,13 @@ struct CLI {
             print("send-confirmation: \(arguments[2])")
         case let values where values.count == 3 && values[0] == "config":
             guard let domain = Domain(rawValue: values[1]), let mode = Mode(rawValue: values[2]) else {
-                throw AMCPError.invalid("Usage: amcp config <reminders|notes|messages|contacts> <off|read|write>")
+                throw AMCPError.invalid("Usage: amcp config <reminders|calendar|notes|messages|contacts> <off|read|write>")
             }
             var policy = try Policy.load(from: paths.policy)
             try policy.set(domain, mode)
             try policy.save(to: paths.policy)
             print("\(domain.rawValue): \(mode.rawValue)")
+        case ["version"], ["--version"]: print("amcp \(AMCPVersion.current)")
         case ["help"], ["--help"]:
             print("""
                 amcp setup [--prepare]
@@ -103,9 +104,10 @@ struct CLI {
                 amcp uninstall-agent
                 amcp live-smoke [--in-process|--helpers]
                 amcp doctor [--in-process|--helpers|--mcp-config claude]
-                amcp config [<reminders|notes|messages|contacts> <off|read|write>]
+                amcp config [<reminders|calendar|notes|messages|contacts> <off|read|write>]
                 amcp config send-confirmation <on|off>
-                Write mode enables Reminders create, update and complete, and Messages send.
+                amcp version
+                Write mode enables Reminders create, update and complete, Calendar create, and Messages send.
                 send-confirmation off sends each message at once, with no dialog. Use it only on a Mac with no person at the screen.
                 Notes and Contacts remain read-only.
                 """)

@@ -21,10 +21,9 @@ public final class SQLiteSnapshot {
     private var database: OpaquePointer?
     private let directory: URL
     public static let copyAttempts = 5
-    /// `verify` runs an integrity check that reads the whole copy. A schema check does not need it.
-    public convenience init(source: URL, verify: Bool = true) throws { try self.init(source: source, verify: verify, afterCopy: { _ in }) }
+    public convenience init(source: URL) throws { try self.init(source: source, afterCopy: { _ in }) }
     /// `afterCopy` runs after each copy attempt, before the source is compared again. Tests use it to change the source.
-    init(source: URL, verify: Bool = true, afterCopy: (Int) throws -> Void) throws {
+    init(source: URL, afterCopy: (Int) throws -> Void) throws {
         directory = FileManager.default.temporaryDirectory.appendingPathComponent("amcp-\(UUID().uuidString)")
         try privateDirectory(directory)
         do {
@@ -51,9 +50,10 @@ public final class SQLiteSnapshot {
                 throw AMCPError.unavailable("Cannot open database copy")
             }
             try execute("PRAGMA query_only = ON")
-            guard try !verify || query("PRAGMA quick_check").first?["quick_check"]?.string == "ok" else {
-                throw AMCPError.unavailable("Database copy failed integrity check")
-            }
+            // SQLite reports damage in every page it reads. A full integrity check would read the whole library on each call.
+            try execute("PRAGMA cell_size_check = ON")
+            // Opening is lazy. This first read fails when the copy is not a database.
+            try execute("SELECT COUNT(*) FROM sqlite_master")
         } catch {
             sqlite3_close(database); database = nil
             try? FileManager.default.removeItem(at: directory)

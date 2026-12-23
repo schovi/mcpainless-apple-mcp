@@ -10,6 +10,7 @@ import AMCPServer
     let paths = DataPaths(root: directory, messages: fixture("chat.db"), notes: fixture("NoteStore.sqlite"))
     var policy = Policy()
     try policy.set(.reminders, .write)
+    try policy.set(.calendar, .write)
     try policy.set(.messages, .write)
     try policy.save(to: paths.policy)
     // The sender is never called; it only makes messages_send visible.

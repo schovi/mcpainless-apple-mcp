@@ -18,7 +18,7 @@ public enum ContactsBackend {
     public static func records(file: URL?) throws -> [ContactRecord] {
         if let file { return try ContactIndex(json: JSONDecoder().decode(JSON.self, from: Data(contentsOf: file))).records }
         guard CNContactStore.authorizationStatus(for: .contacts) == .authorized else {
-            throw AMCPError.denied("Contacts full access required; this build never requests TCC permissions")
+            throw AMCPError.denied("AMCP has no access to Contacts. Open AMCP.app and click Request Access in the Contacts card.")
         }
         let keys: [CNKeyDescriptor] = [
             CNContactFormatter.descriptorForRequiredKeys(for: .fullName),

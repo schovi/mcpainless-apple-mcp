@@ -1,14 +1,14 @@
 import Foundation
 import Testing
 import AMCPCore
-import AMCPServer
+@testable import AMCPServer
 
 @Test func applicationFiltersAndRechecksPolicy() async throws {
     let directory = try temporaryDirectory()
     defer { try? FileManager.default.removeItem(at: directory) }
     let paths = DataPaths(root: directory, messages: fixture("chat.db"), notes: fixture("NoteStore.sqlite"))
     let application = await Application(paths: paths)
-    #expect(try await MCPService.tools(for: application).count == 12)
+    #expect(try await MCPService.tools(for: application).count == 13)
     var policy = Policy()
     try policy.set(.messages, .off)
     try policy.save(to: paths.policy)
@@ -55,4 +55,15 @@ import AMCPServer
     #expect(tools.contains { $0.name == "reminders_create" && $0.annotations.readOnlyHint == false })
     try Router.route("reminders_update", policy: policy).validate(["id": .string("existing"), "notes": .string("")])
     #expect(!tools.contains { $0.name == "messages_send" || $0.name == "reminders_delete" })
+}
+
+@Test func everyToolAndParameterIsDescribed() {
+    for tool in MCPService.tools(routes: Router.routes) {
+        #expect(ToolDescriptions.title(tool.name) != tool.name && tool.description != tool.name, "\(tool.name)")
+        #expect(tool.annotations.title != nil && tool.annotations.readOnlyHint != nil)
+    }
+    for route in Router.routes {
+        for name in route.required + route.optional { #expect(ToolDescriptions.parameter(name, of: route.tool) != name, "\(route.tool).\(name)") }
+        #expect(!(route.writes && MCPService.tools(routes: [route])[0].annotations.destructiveHint == nil))
+    }
 }

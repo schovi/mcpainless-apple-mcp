@@ -25,8 +25,21 @@ struct SetupView: View {
                         ))
                         .help("Enables create, update and complete tools")
                         permissionRow("macOS permission", detail: "macOS grants read and write access. AMCP still follows the switch above.",
-                                      granted: model.status(for: .reminders) == "Ready", enabled: model.canRequestReminders,
+                                      granted: model.status(for: .reminders) == "Ready", enabled: model.canRequest(.reminders),
                                       request: { await model.requestReminders() }, settings: .reminders)
+                    }
+                }
+                Section {
+                    exposureRow(.calendar, title: "Calendar", detail: "Calendars and events.")
+                    if model.selection.calendar != .off {
+                        Toggle("Allow adding events", isOn: Binding(
+                            get: { model.selection.calendar == .write },
+                            set: { model.selection.calendar = $0 ? .write : .read }
+                        ))
+                        .help("Enables the create tool. It cannot change or delete events, or invite people.")
+                        permissionRow("macOS permission", detail: "macOS grants read and write access. AMCP still follows the switch above.",
+                                      granted: model.status(for: .calendar) == "Ready", enabled: model.canRequest(.calendar),
+                                      request: { await model.requestCalendar() }, settings: .calendar)
                     }
                 }
                 Section {
@@ -59,8 +72,16 @@ struct SetupView: View {
                     exposureRow(.contacts, title: "Contacts", detail: "Read only. Names message senders and finds chats and contacts by name.")
                     if model.selection.contacts != .off {
                         permissionRow("macOS permission", detail: "macOS grants read and write access. AMCP only reads contacts.",
-                                      granted: model.status(for: .contacts) == "Ready", enabled: model.canRequestContacts,
+                                      granted: model.status(for: .contacts) == "Ready", enabled: model.canRequest(.contacts),
                                       request: { await model.requestContacts() }, settings: .contacts)
+                    }
+                }
+                Section("Connect a client") {
+                    Text("An MCP client reaches your apps through AMCP. Restart the client after you add it.").font(.callout).foregroundStyle(.secondary)
+                    HStack {
+                        Button("Copy Claude Code Command") { model.copyClaudeCodeCommand() }
+                        Button("Copy JSON Configuration") { model.copyClientConfiguration() }
+                            .help("For Claude Desktop, Cursor and other clients with an mcpServers file")
                     }
                 }
                 Section("General") {

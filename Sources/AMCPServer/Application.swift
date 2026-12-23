@@ -2,6 +2,7 @@ import Foundation
 import os
 import AMCPCore
 import RemindersBackend
+import CalendarBackend
 import MessagesReader
 import NotesReader
 import ContactsBackend
@@ -68,8 +69,9 @@ public actor Application {
             else if let bridge, route.domain != .system {
                 result = try bridge.call(BackendRequest(tool: tool, arguments: arguments, contactKeys: contactKeys), domain: route.domain)
             } else { switch route.domain {
-            case .system: result = try tool == "amcp_status" ? doctor() : capabilities()
+            case .system: result = try doctor()
             case .reminders: result = try await reminders.call(tool, arguments: arguments)
+            case .calendar: result = try CalendarBackend().call(tool, arguments: arguments)
             case .notes: result = try NotesReader(source: paths.notes).call(tool, arguments: arguments)
             case .messages: result = try MessagesReader(source: paths.messages).call(tool, arguments: arguments, contactKeys: contactKeys.map(Set.init))
             case .contacts: result = .null // Served above from the shared index.
@@ -83,19 +85,9 @@ public actor Application {
             throw error
         }
     }
-    public func capabilities() throws -> JSON {
-        .object([
-            "tools": .array(try routes().map { .object(["name": .string($0.tool), "backend": .string($0.backend), "write": .bool($0.writes)]) }),
-            "transport": .string(bridge == nil ? "stdio, in-process" : "Unix socket, subprocess helpers"),
-            "write_support": .array(Router.routes.filter(\.writes).map { .string($0.tool) }),
-            "notes_format": .string("lossy plain text Markdown; title and decoded body search"),
-            "messages_decoder": .string("leading NSString in little-endian typedstream v4"),
-            "schema_status": try doctor(),
-        ])
-    }
     public func doctor() throws -> JSON {
         let policy = try Policy.load(from: paths.policy)
-        let checked = [Domain.reminders, .notes, .messages, .contacts]
+        let checked = Domain.apps
         let statuses = OSAllocatedUnfairLock(initialState: [String](repeating: "off", count: checked.count))
         // Each check starts a helper process. Side by side, the slowest one sets the time instead of the sum.
         DispatchQueue.concurrentPerform(iterations: checked.count) { index in
@@ -109,13 +101,14 @@ public actor Application {
             if domain == .messages, policy.messages == .write { details["send_confirmation"] = .bool(policy.confirmSend) }
             domains[domain.rawValue] = .object(details)
         }
-        return .object(["executor": .string(ProcessInfo.processInfo.processName), "domains": .object(domains), "permission_prompts": .bool(false), "architecture": .string(bridge == nil ? "in-process; TCC attribution unverified" : "subprocess helpers; responsible TCC identity depends on launcher")])
+        return .object(["version": .string(AMCPVersion.current), "executor": .string(ProcessInfo.processInfo.processName), "domains": .object(domains), "permission_prompts": .bool(false), "architecture": .string(bridge == nil ? "in-process; TCC attribution unverified" : "subprocess helpers; responsible TCC identity depends on launcher")])
     }
 
     private nonisolated func status(of domain: Domain) -> String {
         do {
             switch domain {
             case .reminders: return try bridge?.call(BackendRequest(tool: "reminders_lists", checkOnly: true), domain: .reminders).string ?? RemindersBackend.authorization()
+            case .calendar: return try bridge?.call(BackendRequest(tool: "calendar_list", checkOnly: true), domain: .calendar).string ?? CalendarBackend.authorization()
             case .contacts: return try bridge?.call(BackendRequest(tool: "contacts_search", checkOnly: true), domain: .contacts).string ?? ContactsBackend.authorization(file: paths.contacts)
             default: try check(domain); return "ok"
             }
@@ -136,7 +129,9 @@ public actor Application {
               case .array(let handles) = target["participants"] else { throw AMCPError.unavailable("Cannot resolve the recipient") }
         let text = try arguments.requiredString("text")
         let people = handles.compactMap(\.string).map { handle in index?.name(for: handle).map { "\($0) (\(handle))" } ?? handle }.joined(separator: ", ")
-        let preview = SendPreview(title: target["name"]?.string ?? people, detail: "\(people) · \(mode == "chat" ? "group conversation" : service)", text: text)
+        // Another person can name a group. A line break in that name could push the real participants out of the dialog.
+        let name = target["name"]?.string?.components(separatedBy: .newlines).joined(separator: " ")
+        let preview = SendPreview(title: name ?? people, detail: "\(people) · \(mode == "chat" ? "group conversation" : service)", text: text)
         // The dialog can stay open for most of a minute; keep that wait off the actor and the cooperative pool.
         let confirmed = try await !confirm ? true : withCheckedThrowingContinuation { (continuation: CheckedContinuation<Bool, any Error>) in
             DispatchQueue.global().async { continuation.resume(with: Result { try sender.confirm(preview) }) }
@@ -199,7 +194,7 @@ public actor Application {
         case .object(var root):
             guard case .array(let messages) = root["messages"] else { return value }
             // Outgoing rows carry the recipient's handle, so they get no sender name.
-            root["messages"] = named(messages, handleKey: "sender", nameKey: "sender_name") { $0["is_from_me"] == .number(0) }
+            root["messages"] = named(messages, handleKey: "sender", nameKey: "sender_name") { $0["is_from_me"] == .bool(false) }
             return .object(root)
         default: return value
         }

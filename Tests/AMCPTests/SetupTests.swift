@@ -17,10 +17,10 @@ private func accessStatus(_ status: String = "off") -> JSON {
     let paths = DataPaths(root: directory)
     let model = try SetupModel(paths: paths, applicationURL: directory.appendingPathComponent("AMCP.app"), checkStatus: { accessStatus() }, requestRemindersAccess: { requests += 1; return true })
     #expect(requests == 0)
-    for domain in [Domain.reminders, .notes, .messages] { model.setExposed(domain, false) }
+    for domain in Domain.apps { model.setExposed(domain, false) }
     #expect(model.hasUnsavedChanges)
     #expect(model.status(for: .messages) == "Save to apply")
-    #expect(!model.canRequestReminders)
+    #expect(!model.canRequest(.reminders))
     #expect(!model.canOpenFullDiskAccess)
     await model.save()
     await model.checkAccess()
@@ -45,7 +45,7 @@ private func accessStatus(_ status: String = "off") -> JSON {
     await model.requestReminders()
     #expect(requests == 0)
     await model.save()
-    #expect(model.canRequestReminders)
+    #expect(model.canRequest(.reminders))
     await model.requestReminders()
     #expect(requests == 1)
     #expect(model.message.contains("not granted"))

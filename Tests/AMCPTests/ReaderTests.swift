@@ -29,13 +29,13 @@ import NotesReader
 
 @Test func notesDecodeGzipProtobufAndRejectDamage() throws {
     let data = try Data(contentsOf: fixture("note.gz"))
-    #expect(try NoteDecoder.decode(data) == "Shopping\nMilk\n😀\n[attachment]")
+    #expect(try NoteDecoder.text(data) == "Shopping\nMilk\n😀\n\u{FFFC}" && NoteDecoder.markdown(data) == "Shopping\nMilk\n😀\n[attachment]")
     for count in 0..<data.count {
-        #expect(throws: AMCPError.self) { try NoteDecoder.decode(Data(data.prefix(count))) }
+        #expect(throws: AMCPError.self) { try NoteDecoder.text(Data(data.prefix(count))) }
     }
     var corrupted = data
     corrupted[corrupted.count - 5] ^= 0xff
-    #expect(throws: AMCPError.self) { try NoteDecoder.decode(corrupted) }
+    #expect(throws: AMCPError.self) { try NoteDecoder.text(corrupted) }
 }
 
 @Test func messageToolsReadPlainAndAttributedText() throws {
@@ -50,10 +50,10 @@ import NotesReader
     #expect(!search.contains("m1"))
     let thread = try reader.call("messages_thread", arguments: ["chat_id": .string("chat-1")]).encoded()
     #expect(thread.contains("Plain fixture"))
-    #expect(thread.contains("\"is_read\":0"))
+    #expect(thread.contains("\"is_read\":false"))
     #expect(thread.contains("decode_error"))
-    let injection = try reader.call("messages_thread", arguments: ["chat_id": .string("' OR 1=1 --")]).encoded()
-    #expect(!injection.contains("m1"))
+    // An unknown chat is an error with the fix, not an empty conversation.
+    #expect(throws: AMCPError.self) { try reader.call("messages_thread", arguments: ["chat_id": .string("' OR 1=1 --")]) }
 }
 
 @Test func notesToolsHideDeletedAndLockedBodies() throws {
@@ -64,7 +64,6 @@ import NotesReader
     #expect(!search.contains("Deleted"))
     let note = try reader.call("notes_get", arguments: ["id": .string("2")]).encoded()
     #expect(note.contains("Milk"))
-    #expect(note.contains("\"lossy\":true"))
     #expect(throws: AMCPError.self) { try reader.call("notes_get", arguments: ["id": .string("3")]) }
     #expect(throws: AMCPError.self) { try reader.call("notes_get", arguments: ["id": .string("4")]) }
     #expect(try reader.call("notes_search", arguments: ["query": .string("Milk")]).encoded().contains("Shopping"))
@@ -101,7 +100,7 @@ import NotesReader
             data.append(UInt8(truncatingIfNeeded: state >> 32))
         }
         _ = try? AttributedBodyDecoder.decode(data)
-        _ = try? NoteDecoder.decode(data)
+        _ = try? NoteDecoder.markdown(data)
     }
 }
 
@@ -240,4 +239,60 @@ private func executeSQL(_ sql: String, at url: URL) {
     let keys: Set<String> = ["fixture@example.invalid"]
     #expect(try chats(["contact": .string("Fixture")], keys: keys) == ["chat-1 false", "any;+;chat-group true"])
     #expect(try chats(["contact": .string("Fixture"), "limit": .number(1)], keys: keys) == ["chat-1 false"])
+}
+
+@Test func oneChatPagesByDateAndFiltersByRange() throws {
+    let directory = try temporaryDirectory()
+    defer { try? FileManager.default.removeItem(at: directory) }
+    let database = directory.appendingPathComponent("chat.db")
+    try FileManager.default.copyItem(at: fixture("chat.db"), to: database)
+    let start = try DateInput("2026-12-20").date.timeIntervalSinceReferenceDate
+    // Chat 2 has one message per day, two of them at the same moment. Row order differs from date order. One row stores seconds.
+    var statements = "INSERT INTO chat VALUES ('chat-2', NULL, 'second@example.invalid'); INSERT INTO chat_handle_join VALUES (2, 1);"
+    for (index, day) in [3, 0, 1, 1, 2].enumerated() {
+        let seconds = Int(start) + day * 86_400 + 3_600
+        statements += "INSERT INTO message VALUES ('d\(index)', 'Večeře \(day)', NULL, \(index == 1 ? "\(seconds)" : "\(seconds)000000000"), 0, \(index == 0 ? 0 : 1), 1); INSERT INTO chat_message_join VALUES (2, \(index + 4));"
+    }
+    executeSQL(statements, at: database)
+    let reader = MessagesReader(source: database)
+    func page(_ tool: String, _ arguments: Arguments) throws -> (ids: [String], cursor: JSON?) {
+        guard case .object(let result) = try reader.call(tool, arguments: arguments.merging(["chat_id": .string("chat-2")]) { $1 }), case .array(let messages) = result["messages"] else { return ([], nil) }
+        return (messages.compactMap { if case .object(let m) = $0 { m["id"]?.string } else { nil } }, result["next_cursor"])
+    }
+    var ids: [String] = [], cursor: JSON?
+    repeat {
+        let next = try page("messages_thread", ["limit": .number(2)].merging(cursor.map { ["cursor": $0] } ?? [:]) { $1 })
+        ids += next.ids; cursor = next.cursor
+    } while cursor != nil
+    #expect(ids == ["d0", "d4", "d3", "d2", "d1"])
+    #expect(try page("messages_thread", ["since": .string("2026-12-20"), "until": .string("2026-12-21")]).ids == ["d3", "d2", "d1"])
+    #expect(try page("messages_thread", ["since": .string("2026-12-22")]).ids == ["d0", "d4"])
+    // Search in one chat ignores case and accents and never leaves the chat.
+    #expect(try page("messages_search", ["query": .string("vecere"), "until": .string("2026-12-20")]).ids == ["d1"])
+    #expect(try page("messages_search", ["query": .string("fixture")]).ids.isEmpty)
+    // A cursor of the other kind is refused instead of restarting somewhere else.
+    #expect(throws: AMCPError.self) { try page("messages_thread", ["cursor": .string("5")]) }
+    #expect(throws: AMCPError.self) { try reader.call("messages_search", arguments: ["query": .string("x"), "cursor": .string("5:5")]) }
+    guard case .array(let unread) = try reader.call("messages_chats", arguments: ["unread_only": .bool(true)]) else { Issue.record("Expected chats"); return }
+    #expect(unread.count == 2)
+    executeSQL("UPDATE message SET is_read = 1 WHERE guid = 'd0'", at: database)
+    guard case .array(let left) = try reader.call("messages_chats", arguments: ["unread_only": .bool(true)]) else { Issue.record("Expected chats"); return }
+    #expect(left.count == 1)
+}
+
+@Test func chatDatesComeFromTheJoinTableWhenItHasThem() throws {
+    let directory = try temporaryDirectory()
+    defer { try? FileManager.default.removeItem(at: directory) }
+    let database = directory.appendingPathComponent("chat.db")
+    try FileManager.default.copyItem(at: fixture("chat.db"), to: database)
+    func lastDate() throws -> TimeInterval? {
+        guard case .array(let chats) = try MessagesReader(source: database).call("messages_chats", arguments: [:]), case .object(let chat) = chats.first else { return nil }
+        return try chat["last_message_date"]?.string.map { try DateInput($0).date.timeIntervalSinceReferenceDate }
+    }
+    #expect(try lastDate() == 700_000_002)
+    // Rows from before the column existed hold no date there and fall back to the message.
+    executeSQL("ALTER TABLE chat_message_join ADD COLUMN message_date INTEGER DEFAULT 0", at: database)
+    #expect(try lastDate() == 700_000_002)
+    executeSQL("UPDATE chat_message_join SET message_date = 700000005000000000 WHERE message_id = 1", at: database)
+    #expect(try lastDate() == 700_000_005)
 }

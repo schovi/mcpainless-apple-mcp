@@ -19,6 +19,7 @@ import AMCPIPC
     #expect(info["CFBundleIdentifier"] as? String == SetupBundle.identifier)
     #expect(info["CFBundleExecutable"] as? String == "amcpd")
     #expect(info["NSRemindersFullAccessUsageDescription"] as? String == SetupBundle.remindersUsage)
+    #expect(info["NSCalendarsFullAccessUsageDescription"] as? String == SetupBundle.calendarUsage)
     #expect(info["NSContactsUsageDescription"] as? String == SetupBundle.contactsUsage)
     #expect(info["NSAppleEventsUsageDescription"] as? String == SetupBundle.messagesUsage)
     #expect(info["LSUIElement"] as? Bool == true)

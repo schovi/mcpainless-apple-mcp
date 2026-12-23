@@ -44,6 +44,7 @@ struct BackendBridge: Sendable {
     func call(_ request: BackendRequest, domain: Domain) throws -> JSON {
         let helper = switch domain {
         case .reminders: "amcp-reminders-helper"
+        case .calendar: "amcp-calendar-helper"
         case .contacts: "amcp-contacts-helper"
         default: "amcp-reader-helper"
         }

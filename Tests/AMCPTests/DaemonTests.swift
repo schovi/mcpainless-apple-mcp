@@ -46,6 +46,7 @@ import AMCPIPC
     let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
     var policy = Policy()
     try policy.set(.reminders, .off)
+    try policy.set(.calendar, .off)
     try policy.save(to: directory.appendingPathComponent("policy.json"))
     let socket = directory.appendingPathComponent("amcpd.sock")
     let process = Process()
@@ -117,6 +118,9 @@ import AMCPIPC
         ("amcp-reader-helper", BackendRequest(tool: "messages_chats", send: .object(["stage": .string("resolve")]))),
         ("amcp-reader-helper", BackendRequest(tool: "reminders_create", arguments: ["title": .string("Never saved")])),
         ("amcp-reminders-helper", BackendRequest(tool: "notes_folders")),
+        // Both use EventKit, but each helper serves only its own domain.
+        ("amcp-reminders-helper", BackendRequest(tool: "calendar_events")),
+        ("amcp-calendar-helper", BackendRequest(tool: "reminders_lists")),
         ("amcp-contacts-helper", BackendRequest(tool: "notes_folders", exportContacts: true)),
     ] {
         let process = Process()
@@ -161,6 +165,7 @@ private func startDaemon(_ environment: [String: String], socket: URL) async thr
     defer { try? FileManager.default.removeItem(at: directory) }
     var policy = Policy()
     try policy.set(.reminders, .off)
+    try policy.set(.calendar, .off)
     try policy.save(to: directory.appendingPathComponent("policy.json"))
     let socket = directory.appendingPathComponent("amcpd.sock")
     let environment = ProcessInfo.processInfo.environment.merging([

@@ -4,16 +4,21 @@ import AMCPCore
 
 public enum NoteDecoder {
     public static let maximumBytes = 16 * 1024 * 1024
-    public static func decode(_ compressed: Data) throws -> String {
-        let data = try gunzip(compressed)
-        let root = try ProtoFields(data)
+    /// The plain text, for search. Attachments are U+FFFC.
+    public static func text(_ compressed: Data) throws -> String { try text(in: note(compressed)) }
+    /// `attachment` names an embedded object from its identifier and type, for example a hashtag or a link title.
+    public static func markdown(_ compressed: Data, attachment: (_ identifier: String?, _ type: String) -> String? = { _, _ in nil }) throws -> String {
+        let note = try note(compressed)
+        return MarkdownRenderer.render(try text(in: note), runs: try (note.fields[5] ?? []).map(AttributeRun.init), attachment: attachment)
+    }
+    private static func note(_ compressed: Data) throws -> ProtoFields {
+        let root = try ProtoFields(gunzip(compressed))
         let document = try ProtoFields(root.requiredBytes(2))
-        let note = try ProtoFields(document.requiredBytes(3))
-        guard let text = String(data: try note.requiredBytes(2), encoding: .utf8) else {
-            throw AMCPError.unsupported("Invalid note UTF-8")
-        }
-        // shortcut: rich formatting is omitted; add attribute-run rendering before claiming lossless Markdown.
-        return text.replacingOccurrences(of: "\u{FFFC}", with: "[attachment]")
+        return try ProtoFields(document.requiredBytes(3))
+    }
+    private static func text(in note: ProtoFields) throws -> String {
+        guard let text = String(data: try note.requiredBytes(2), encoding: .utf8) else { throw AMCPError.unsupported("Invalid note UTF-8") }
+        return text
     }
     private static func gunzip(_ data: Data) throws -> Data {
         guard data.count >= 2, data.count <= maximumBytes, data.starts(with: [0x1f, 0x8b]) else {
@@ -48,8 +53,9 @@ public enum NoteDecoder {
     }
 }
 
-private struct ProtoFields {
+struct ProtoFields {
     var fields: [Int: [Data]] = [:]
+    private var numbers: [Int: UInt64] = [:]
     init(_ data: Data) throws {
         let bytes = Array(data)
         var offset = 0
@@ -70,7 +76,7 @@ private struct ProtoFields {
             guard number > 0, number <= 536_870_911 else { throw AMCPError.unsupported("Invalid protobuf field") }
             var length: Int
             switch key & 7 {
-            case 0: _ = try varint(); continue
+            case 0: numbers[Int(number)] = try varint(); continue
             case 1: length = 8
             case 2:
                 let count = try varint()
@@ -84,6 +90,9 @@ private struct ProtoFields {
             offset += length
         }
     }
+    func integer(_ field: Int) -> Int? { numbers[field].map { Int(Int32(truncatingIfNeeded: $0)) } }
+    func string(_ field: Int) -> String? { fields[field]?.last.flatMap { String(data: $0, encoding: .utf8) } }
+    func message(_ field: Int) throws -> ProtoFields? { try fields[field]?.last.map(ProtoFields.init) }
     func requiredBytes(_ field: Int) throws -> Data {
         guard let values = fields[field], values.count == 1 else { throw AMCPError.unsupported("Unsupported note protobuf") }
         return values[0]
