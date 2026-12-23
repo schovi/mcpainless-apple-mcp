@@ -5,13 +5,17 @@ APPLICATIONS_DIR ?= /Applications
 # Empty: the script picks the best certificate in the keychain, or signs ad hoc.
 SIGNING_IDENTITY ?=
 
-.PHONY: build test stop install start reinstall
+.PHONY: build test screenshots stop install start reinstall
 
 build:
 	$(SWIFT) build -c release
 
 test:
 	$(SWIFT) test
+
+# Redraws docs/images from the real views with made-up data.
+screenshots:
+	AMCP_SCREENSHOTS=1 $(SWIFT) test --filter writeScreenshots
 
 stop:
 	python3 scripts/reinstall.py stop

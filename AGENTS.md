@@ -15,6 +15,7 @@ Read [docs/DESIGN.md](docs/DESIGN.md) before you change behavior, and [docs/SECU
 - Describe each new tool and parameter in `ToolDescriptions`. Write it for a model that sees nothing else.
 - Run `make test` before you commit, and `make build` after you change an executable or the app bundle.
 - Commit `docs/tools.yaml` when a test refreshes it.
+- Run `make screenshots` after you change the settings window or the send dialog, and look at the images in `docs/images`.
 - Use an imperative commit subject under 72 characters.
 - Say plainly what you could not verify, above all permission dialogs and real Apple data.
 
