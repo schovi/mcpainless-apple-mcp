@@ -1,0 +1,17 @@
+name: CI
+on:
+  push:
+    branches: [main]
+  pull_request:
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: macos-26
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - run: make test
+      - run: make build
+      - name: Build the app bundle
+        run: python3 scripts/reinstall.py install --applications-dir "$RUNNER_TEMP/Applications" --signing-identity -

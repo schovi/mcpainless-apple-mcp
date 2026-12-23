@@ -64,8 +64,10 @@ public enum HelperProtocol {
     public static func respond(_ response: BackendResponse) {
         if let data = try? JSONEncoder().encode(response) { FileHandle.standardOutput.write(data) }
     }
+    /// One list tool per domain. `live-smoke` calls them and prints only row counts.
+    public static let probes = ["reminders_lists", "calendar_list", "notes_folders", "messages_chats"]
     public static func count(_ value: JSON, tool: String) throws -> JSON {
-        guard ["reminders_lists", "notes_folders", "messages_chats"].contains(tool), case .array(let rows) = value else {
+        guard probes.contains(tool), case .array(let rows) = value else {
             throw AMCPError.invalid("Count probe supports list tools only")
         }
         return .object(["count": .number(Double(rows.count)), "status": .string("ok")])

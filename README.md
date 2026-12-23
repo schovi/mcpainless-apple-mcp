@@ -1,93 +1,108 @@
-# amcp
+# AMCP
 
-Local MCP bridge for macOS 14+, built with Swift 6.1+ and the official MCP Swift SDK.
-Apache-2.0. The unsigned development build uses a LaunchAgent and domain-specific subprocess helpers.
+A local MCP server for the Apple apps on your Mac: Reminders, Calendar, Notes, Messages and Contacts.
+
+- **Local.** AMCP makes no network requests. It has no account, no telemetry and no cloud part.
+- **Read-only by default.** You switch each app off, to read, or to write in a settings window.
+- **Its own permissions.** macOS grants access to AMCP.app, not to your terminal or your MCP client.
+- **You confirm messages.** A dialog shows the recipient and the full text before a message leaves.
+
+Your MCP client still sees what the tools return, and sends it to the model you use. Expose only the apps you want it to see.
+
+## Install
+
+You need macOS 14 or later and Xcode with Swift 6.1 or later. There is no binary download yet.
 
 ```sh
-swift build
-swift test
-.build/debug/amcp setup
-.build/debug/amcp serve --stdio
-```
-
-To reinstall into `/Applications`:
-
-```sh
+git clone https://github.com/schovi/amcp.git
+cd amcp
 make reinstall
 open /Applications/AMCP.app
 ```
 
-`reinstall` builds a release, stops AMCP, replaces `/Applications/AMCP.app`, then starts the service again.
-It retains policy and audit logs. Opening the app also starts a stopped service.
-A service or setup window that is still running when its executable is replaced restarts itself from the new build.
-The installer does not open GUI or consent dialogs. `/Applications` must be writable by your user.
+In the AMCP window:
 
-`amcp setup` opens a native window to select domains, save policy, request Reminders access and open privacy settings.
-Running `amcp` without arguments opens the same window. Every domain is optional.
-Setup starts the service from its own app bundle when the window opens. **Start or Restart Service** restarts it by hand.
-See [setup instructions](docs/SETUP.md), including preparation without opening a window.
-AMCP has no Dock icon. Its window has switches for **Start at login** and **Show in menu bar**, and **Quit AMCP** stops the service too.
-See [lifecycle](docs/LIFECYCLE.md) for what runs when, and what a reinstall does.
+1. Choose the apps and click **Save Selections**.
+2. Click **Request Access…** for Reminders, Calendar and Contacts.
+3. For Notes and Messages, add AMCP.app in System Settings → Privacy & Security → Full Disk Access.
+4. Click **Start or Restart Service**, then **Check Access**.
 
-`serve --stdio` holds the MCP session and sends each request to the daemon over its private Unix socket, one short connection per request.
-A daemon restart or upgrade does not end the session. Without a daemon, a tool call returns an error that says to open AMCP.app.
-It never reads Apple data itself. `serve --stdio --in-process` explicitly selects in-process mode, with the client's own permissions.
-`uninstall-agent` unloads the service and removes its plist; it retains audit and policy files.
+Without a signing certificate, macOS forgets these permissions at each reinstall. See [signing](docs/SIGNING.md).
 
-Default policy exposes 11 read tools for Reminders, Notes, Messages and status.
-Reminders uses EventKit. Notes and Messages read temporary SQLite copies with WAL/SHM sidecars.
-Notes searches titles and decoded bodies; Markdown output remains lossy plain text.
-Messages decodes supported attributedBody text. Unsupported formats are reported.
+## Connect a client
+
+**Claude Code**
 
 ```sh
-.build/debug/amcp doctor
-.build/debug/amcp doctor --mcp-config claude
-.build/debug/amcp config
-.build/debug/amcp config messages off
-.build/debug/amcp config reminders write
+claude mcp add --scope user amcp -- /Applications/AMCP.app/Contents/MacOS/amcp serve --stdio
 ```
 
-Reminders write mode adds create, update and complete. Notes remains read-only.
-Messages write mode adds `messages_send`. A dialog on the Mac shows the recipient and text, and nothing leaves until you click Send.
-No delete or HTTP tool exists. `make reinstall` signs with your Developer ID; see [signing](docs/SIGNING.md).
-Only the setup window's explicit Reminders button requests consent. MCP tools and diagnostics never prompt.
-Full Disk Access still requires your action in System Settings.
-The [executed TCC spike](docs/TCC_SPIKE.md) found daemon responsibility for helper access, without independent helper permission identities.
-Earlier live domain probes on workhorse required permissions. The new bundled consent flow still needs a manual grant-and-read check.
+**Claude Desktop, Cursor and other clients** with an `mcpServers` file:
 
-Policy and redacted `audit.jsonl` live in `~/Library/Application Support/amcp`.
-Malformed policy fails closed. Policy changes apply to listing and subsequent calls without restart.
-`install-agent` writes `~/Library/LaunchAgents/cz.schovi.amcp.plist` with the current executable paths.
-Reinstall the agent after moving the binaries. `doctor` uses the daemon when available.
-`doctor --in-process` and `doctor --helpers` inspect alternative launch contexts without prompting.
+```json
+{
+  "mcpServers": {
+    "amcp": { "command": "/Applications/AMCP.app/Contents/MacOS/amcp", "args": ["serve", "--stdio"] }
+  }
+}
+```
+
+The AMCP window has copy buttons for both.
+
+## Tools
+
+| App | Read | Write, off by default |
+|---|---|---|
+| Reminders | `reminders_lists`, `reminders_search`, `reminders_get` | `reminders_create`, `reminders_update`, `reminders_complete` |
+| Calendar | `calendar_list`, `calendar_events` | `calendar_create` |
+| Notes | `notes_folders`, `notes_search`, `notes_get` | |
+| Messages | `messages_chats`, `messages_thread`, `messages_search` | `messages_send` |
+| Contacts | `contacts_search` | |
+| AMCP | `amcp_status` | |
+
+- Notes come back as Markdown with headings, lists, checklists and links.
+- Search ignores case and accents.
+- Contact names appear in Messages results when Contacts is on.
+- No tool deletes anything, and `calendar_create` cannot invite people.
+- Every parameter is in [docs/tools.yaml](docs/tools.yaml).
+
+## Before you allow writes
+
+A note, message or event can contain text that tries to give your model instructions. AMCP marks Apple content as untrusted, but the model decides what to do with it.
+
+**Keep "Ask before every message" on.** With that switch off, a message leaves as soon as the client asks. Text in a message that you received could then make the model send your private data to someone. Switch it off only on a Mac with no person at the screen, and only if you accept that risk.
+
+[SECURITY.md](docs/SECURITY.md) lists every boundary and its limits.
+
+## When something does not work
 
 ```sh
-scripts/live-smoke.sh
+/Applications/AMCP.app/Contents/MacOS/amcp doctor
 ```
 
-Live smoke runs only `reminders_lists`, `notes_folders` and `messages_chats`.
-It prints schema/access status and returned row counts, never Apple content or identifiers.
-Counts describe bounded results, not whole-library totals.
+| `doctor` says | Do this |
+|---|---|
+| `missing permission` | Open AMCP.app and click **Request Access…** for that app |
+| `denied` | Switch AMCP on in System Settings → Privacy & Security |
+| `Database missing or inaccessible` | Add AMCP.app to Full Disk Access, then restart the service |
+| `Unsupported schema` | Your macOS version stores this app's data differently. Please open an issue with the version |
+| The service is not running | Open AMCP.app |
 
-For isolated development, `AMCP_DATA_DIR` selects the policy/audit directory.
-`AMCP_SOCKET_PATH` overrides the Unix socket path, which must fit macOS's 103-byte path limit.
-`AMCP_MESSAGES_DB` and `AMCP_NOTES_DB` select source databases; readers still copy them before opening SQLite.
-Agent installation preserves these selected environment settings in its plist.
-The client does not send source paths or environment variables to the daemon.
+## Limits
+
+- AMCP reads what is on this Mac. Messages or notes that exist only in iCloud do not appear.
+- Tables, drawings and files in notes are placeholders. Message attachments are listed, not opened.
+- Tests use synthetic data. Development runs on macOS 27; macOS 14, 15 and 26 need reports from people who use them.
+
+## Develop
 
 ```sh
-python3 Fixtures/synthetic/generate.py
-scripts/smoke.sh
-AMCP_MESSAGES_DB="$PWD/Fixtures/synthetic/chat.db" \
-AMCP_NOTES_DB="$PWD/Fixtures/synthetic/NoteStore.sqlite" \
-  .build/debug/amcp doctor --helpers
+make build
+make test
 ```
 
-Tests use synthetic databases. Reminders write tests use an in-memory store only.
-Daemon integration tests disable Reminders. Verification never modifies live Apple data.
+Tests never touch real Apple data and never send a message. Start with [the design](docs/DESIGN.md) and [the working rules](AGENTS.md).
 
-[Local Homebrew packaging](packaging/homebrew/README.md) builds a committed tarball into four companion executables.
-A source install, formula test and uninstall passed on this Mac. No package is published.
+## License
 
-See [implementation and limits](docs/DESIGN.md), [TCC experiment](docs/TCC_SPIKE.md),
-[security boundaries](docs/SECURITY.md), [threat model](docs/THREAT_MODEL.md), and the source [plan](docs/PLAN.md).
+[Apache-2.0](LICENSE). AMCP is not affiliated with Apple.

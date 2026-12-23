@@ -129,7 +129,7 @@ private final class SetupDelegate: NSObject, NSApplicationDelegate, NSMenuItemVa
     @objc private func showHelp() {
         let alert = NSAlert()
         alert.messageText = "Set up AMCP"
-        alert.informativeText = "Choose apps and save your selections. Request Reminders access only if you selected it. Add AMCP.app in Privacy & Security → Full Disk Access for Notes or Messages. Start or restart the service, then check access. Closing or quitting setup keeps the background service running."
+        alert.informativeText = "Choose apps and save your selections. Request access for each app you selected. Add AMCP.app in Privacy & Security → Full Disk Access for Notes or Messages. Start or restart the service, then check access. Closing or quitting setup keeps the background service running."
         alert.addButton(withTitle: "OK")
         alert.runModal()
     }

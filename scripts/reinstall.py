@@ -4,6 +4,7 @@ import argparse
 import os
 from pathlib import Path
 import plistlib
+import re
 import shutil
 import signal
 import subprocess
@@ -13,7 +14,7 @@ import uuid
 
 ROOT = Path(__file__).resolve().parents[1]
 IDENTIFIER = 'cz.schovi.amcp'
-EXECUTABLES = {'amcp', 'amcpd', 'amcp-reader-helper', 'amcp-reminders-helper', 'amcp-contacts-helper'}
+EXECUTABLES = {'amcp', 'amcpd', 'amcp-reader-helper', 'amcp-reminders-helper', 'amcp-calendar-helper', 'amcp-contacts-helper'}
 
 
 def stop():
@@ -58,6 +59,23 @@ def stop():
     print('AMCP stopped; policy and audit logs retained')
 
 
+def find_identity(listing):
+    """Pick a certificate from `security find-identity` output. Returns its hash, because two certificates can share a name."""
+    for kind in ('Developer ID Application', 'Apple Development'):
+        match = re.search(rf'^\s*\d+\) ([0-9A-F]{{40}}) "{kind}: .*"$', listing, re.MULTILINE)
+        if match:
+            return kind, match.group(1)
+    return 'ad hoc', '-'
+
+
+def signing_identity():
+    kind, identity = find_identity(subprocess.check_output(['/usr/bin/security', 'find-identity', '-v', '-p', 'codesigning'], text=True))
+    print(f'Signing: {kind}')
+    if identity == '-':
+        print('No signing certificate found. The app works, but macOS asks for every permission again after each reinstall. See docs/SIGNING.md.')
+    return identity
+
+
 def sign(bundle, identity):
     # Ad-hoc linker signatures leave Info.plist unbound, so TCC attributes amcpd by path and every build resets grants.
     for name in sorted(EXECUTABLES - {'amcpd'}):
@@ -83,7 +101,9 @@ def install(applications_directory, identity):
         backup = applications_directory / f'.AMCP-previous-{uuid.uuid4()}.app'
         try:
             subprocess.run(['/usr/bin/ditto', str(source), str(staging)], check=True)
-            sign(staging, identity)
+            sign(staging, identity or signing_identity())
+            # Only now: a failed copy or signature leaves the old app installed and running.
+            stop()
             if destination.exists():
                 destination.rename(backup)
             try:
@@ -98,19 +118,22 @@ def install(applications_directory, identity):
             if staging.exists():
                 shutil.rmtree(staging)
     print(f'Installed {destination}')
-    print('make reinstall starts the service next. After a bare install, open the app to start it.')
+    print('make reinstall starts the service next. After make install, open the app to start it.')
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('action', choices=['stop', 'install'])
     parser.add_argument('--applications-dir', type=Path, default=Path('/Applications'))
-    parser.add_argument('--signing-identity', default='Developer ID Application')
+    parser.add_argument('--signing-identity', default='', help='default: the best certificate in the keychain, else ad hoc')
     arguments = parser.parse_args()
-    if arguments.action == 'stop':
-        stop()
-    else:
-        install(arguments.applications_dir.expanduser().resolve(), arguments.signing_identity)
+    try:
+        if arguments.action == 'stop':
+            stop()
+        else:
+            install(arguments.applications_dir.expanduser().resolve(), arguments.signing_identity)
+    except (RuntimeError, subprocess.CalledProcessError) as error:
+        raise SystemExit(f'AMCP: {error}')
 
 
 if __name__ == '__main__':

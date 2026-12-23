@@ -207,7 +207,7 @@ public actor Application {
     }
     public func liveSmoke() async throws -> JSON {
         var output: [String: JSON] = [:]
-        for tool in ["reminders_lists", "notes_folders", "messages_chats"] {
+        for tool in HelperProtocol.probes {
             do {
                 let route = try Router.route(tool, policy: Policy.load(from: paths.policy))
                 let count: JSON

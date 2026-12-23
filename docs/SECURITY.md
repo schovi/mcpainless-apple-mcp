@@ -1,42 +1,45 @@
-# Security boundaries
+# Security
 
-The stdio shim forwards each request to a user daemon, which launches domain-specific subprocess helpers. The shim reads no Apple data.
-Both Unix socket peers verify the same UID. The socket uses mode 0600 inside a private directory.
-The reader helper has no EventKit backend; the Reminders helper has no Notes or Messages reader.
-The Contacts helper reads only Contacts. The daemon joins contact names into Messages results.
-The reader never receives contact records, only normalized handle keys for a `contact` filter.
-Helpers validate domain ownership and reload policy. The explicit `--in-process` mode retains the original module boundaries.
-The TCC spike attributed agent-launched helper access to amcpd. This build does not establish separate helper TCC grants.
-The MCP client can read any enabled domain that the responsible process can access.
+## Report a problem
 
-Policy defaults to read for Reminders, Notes, Messages and Contacts. Off disables listing and dispatch.
-Contacts has no write mode. `contacts_search` returns names, phone numbers and emails to the client.
-Write enables Reminders create, update and complete, and Messages send. No delete tool exists.
-Every send needs a click on Send in a native dialog that shows the recipient and the full text. The MCP client cannot answer that dialog.
-Return does not confirm, an unanswered dialog expires after 45 seconds, and both count as declined.
-**Ask before every message** can be switched off in the Messages card, or with `amcp config send-confirmation off`. No MCP tool changes it.
-Then every send leaves at once and no person sees it first. Text that the client reads in a message, note or reminder can then cause a send.
-The send script is a fixed template; recipient and text arrive as arguments, never as script source.
-AMCP reports a send from the outgoing row that Messages records, and never repeats a send whose outcome is unknown.
-Reminders writes persist through EventKit without a confirmation dialog after explicit write enablement.
+Use **Report a vulnerability** in the Security tab of the GitHub repository. Please do not open a public issue for it.
 
-The setup window persists policy and exposes explicit permission actions for selected domains.
-Only a human click on Request Access invokes Reminders or Contacts consent. No MCP permission-request tool exists.
-Full Disk Access remains a manual System Settings grant.
-The local unsigned app bundles the same daemon executable for UI and background use; grant inheritance remains unverified.
-Setup's service button changes the agent's executable path and disconnects active sessions during restart.
+## What AMCP can reach
 
-Database readers open private copies only, including available WAL and SHM sidecars.
-They never connect SQLite to live Apple stores. Temporary copies can survive a crash.
-Do not use a shared or untrusted temporary directory configuration.
+| App | macOS permission | AMCP reads | AMCP changes, when you allow writes |
+|---|---|---|---|
+| Reminders | Reminders | EventKit | Creates, edits and completes reminders |
+| Calendar | Calendar | EventKit | Creates events, without invitees |
+| Notes | Full Disk Access | A private copy of the Notes database | Nothing |
+| Messages | Full Disk Access | A private copy of the Messages database | Sends text through the Messages app |
+| Contacts | Contacts | Contacts framework | Nothing |
 
-Audit records contain known tool names, backend, timestamp, redacted arguments and coarse outcomes.
-They contain no content, recipients, identifiers or raw errors. The owning user can alter the log.
-Local files use restrictive permissions, but this build does not encrypt them.
+AMCP makes no network requests and opens no port. It never writes to an Apple database.
 
-The daemon opens only a Unix socket. The service performs no network requests.
-SwiftPM fetches dependencies during builds. The MCP client controls what happens to returned data.
-Apple content is untrusted input, marked in tool responses and server instructions.
+## Boundaries
 
-Report security issues privately to the repository owner before public disclosure.
-This local-only project has no published security contact yet.
+- **Policy.** Each app is off, read or write. The policy applies to the tool list and again to every call, in the service and in the helper.
+- **Processes.** The client starts `amcp serve --stdio`, which reads no Apple data. It asks the service over a Unix socket. The service starts one helper per call, and each helper serves only its own apps.
+- **Socket.** Mode 0600 in a private directory. Both ends check that the other one runs as the same user.
+- **Consent.** Only a click in the settings window opens a macOS permission dialog. No tool can.
+- **Copies.** Notes and Messages are read from a copy in a private temporary directory. The copy is deleted after the call. The service deletes copies that a crash left behind.
+- **Input.** Tool arguments are bound as SQL parameters. The parsers for message and note bodies have size limits and never create archived objects.
+- **Audit.** `audit.jsonl` records each call and its outcome, without arguments or content. When AMCP cannot write the log, it refuses the call.
+
+## Sending messages
+
+- `messages_send` exists only with write mode and a running service.
+- A native dialog shows the recipient and the full text. Return does not confirm. No answer in 45 seconds counts as declined. The client cannot answer the dialog.
+- The script that talks to Messages is fixed. Recipient and text are arguments and never become script source.
+- AMCP reports what Messages recorded. It never repeats a send with an unknown outcome.
+- **Ask before every message** can be switched off in the window or with `amcp config send-confirmation off`. No tool can change it. The audit log then records `unconfirmed`.
+
+## What remains
+
+- **Prompt injection.** Apple content is untrusted input. AMCP marks it, but the client and its model decide what to do with it. Reading plus sending without confirmation can leak private data to any recipient. There is no recipient list and no rate limit.
+- **Your client.** It receives everything the enabled tools return and passes it to its model.
+- **Reminders and Calendar writes** need no confirmation per call.
+- **Same-user processes.** A program that runs as you can call the service, edit the policy and change the audit log. It can also script Messages itself.
+- **One permission identity.** macOS assigns the access of all helpers to AMCP.app. The helpers limit code, not permissions.
+- **Contact names.** Phone numbers match on their last 9 digits, so two numbers that differ only in the country code collide. A number that belongs to two contacts gets no name.
+- **Temporary copies** are not encrypted by AMCP and can reach file system snapshots.

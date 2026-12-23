@@ -2,7 +2,7 @@ import Foundation
 import Testing
 import AMCPCore
 
-@Test func reinstallRunsBuildStopInstallStartInOrder() throws {
+@Test func reinstallRunsBuildInstallStartInOrder() throws {
     let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
     let process = Process()
     process.executableURL = URL(fileURLWithPath: "/usr/bin/make")
@@ -14,12 +14,11 @@ import AMCPCore
     let text = String(decoding: output.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self)
     process.waitForExit()
     #expect(process.terminationStatus == 0)
-    let stop = try #require(text.range(of: "reinstall.py stop"))
     let build = try #require(text.range(of: "swift build -c release"))
     let install = try #require(text.range(of: "reinstall.py install --applications-dir \"/Applications\""))
     let start = try #require(text.range(of: "amcp\" install-agent"))
-    // Stop comes after the build, so the old app is down only for the swap, and the service is running again at the end.
-    #expect(build.lowerBound < stop.lowerBound && stop.lowerBound < install.lowerBound && install.lowerBound < start.lowerBound)
+    // The install itself stops the old app after signing, so a failed build or signature never leaves it down.
+    #expect(build.lowerBound < install.lowerBound && install.lowerBound < start.lowerBound && !text.contains("reinstall.py stop"))
 }
 
 @Test func installerRefusesUnrelatedApplication() throws {
@@ -43,4 +42,22 @@ import AMCPCore
     #expect(process.terminationStatus != 0)
     #expect(text.contains("Refusing to replace an unrelated application"))
     #expect(try Data(contentsOf: info) == data)
+}
+
+@Test func installerPicksTheMostDurableCertificate() throws {
+    let scripts = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent().appendingPathComponent("scripts")
+    let process = Process()
+    process.executableURL = URL(fileURLWithPath: "/usr/bin/env")
+    process.arguments = ["python3", "-B", "-c", """
+        import sys; sys.path.insert(0, sys.argv[1])
+        from reinstall import find_identity
+        development = '  1) ' + 'A' * 40 + ' "Apple Development: Fixture (X)"\\n'
+        distribution = '  2) ' + 'B' * 40 + ' "Developer ID Application: Fixture (Y)"\\n'
+        assert find_identity(development + distribution) == ('Developer ID Application', 'B' * 40)
+        assert find_identity(development) == ('Apple Development', 'A' * 40)
+        assert find_identity('     0 valid identities found\\n') == ('ad hoc', '-')
+        """, scripts.path]
+    try process.run()
+    process.waitForExit()
+    #expect(process.terminationStatus == 0)
 }

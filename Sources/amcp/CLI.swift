@@ -62,7 +62,7 @@ struct CLI {
             var results: [String: JSON] = [:]
             if let descriptor = try LocalSocket.connect(path: paths.socket.path) {
                 close(descriptor)
-                for tool in ["reminders_lists", "notes_folders", "messages_chats"] {
+                for tool in HelperProtocol.probes {
                     do {
                         guard let result = try DaemonClient.call(tool: tool, socket: paths.socket) else { throw AMCPError.unavailable("Daemon disappeared during probe") }
                         results[tool] = try HelperProtocol.count(result, tool: tool)

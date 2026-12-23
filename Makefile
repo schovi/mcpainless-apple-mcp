@@ -2,12 +2,16 @@
 
 SWIFT ?= swift
 APPLICATIONS_DIR ?= /Applications
-SIGNING_IDENTITY ?= Developer ID Application
+# Empty: the script picks the best certificate in the keychain, or signs ad hoc.
+SIGNING_IDENTITY ?=
 
-.PHONY: build stop install start reinstall
+.PHONY: build test stop install start reinstall
 
 build:
 	$(SWIFT) build -c release
+
+test:
+	$(SWIFT) test
 
 stop:
 	python3 scripts/reinstall.py stop
@@ -18,9 +22,8 @@ install:
 start:
 	"$(APPLICATIONS_DIR)/AMCP.app/Contents/MacOS/amcp" install-agent
 
-# Build first: the old app stays usable during the build and is stopped only for the swap.
+# The old app stays usable during the build and the signing. The install stops it only for the swap.
 reinstall:
 	$(MAKE) build
-	$(MAKE) stop
 	$(MAKE) install
 	$(MAKE) start
