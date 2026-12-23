@@ -24,8 +24,7 @@ public struct ReminderDraft: Sendable, Equatable {
     }
     /// A due date without a time stays a date; Reminders shows a time only when the components have an hour.
     static func components(_ due: DateInput) -> DateComponents {
-        var calendar = Calendar(identifier: .gregorian)
-        calendar.timeZone = .current
+        let calendar = DateInput.calendar
         var components = calendar.dateComponents(due.dayOnly ? [.year, .month, .day] : [.year, .month, .day, .hour, .minute, .second, .timeZone], from: due.date)
         components.calendar = calendar
         return components

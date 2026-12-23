@@ -42,12 +42,12 @@ To add a tool: add a `Route`, describe it in `ToolDescriptions`, implement it in
 - The readers check for the columns they need, not for a macOS version. Columns that not every version has are optional. An unknown schema hides the app's tools.
 - There is no full integrity check. It read the whole library on every call, and SQLite already reports damage in the pages it reads.
 
-Measured on a synthetic library of 500,000 messages and 1 GB: list chats 0.5 s, read a chat 0.2 s, search every message for a text that does not exist 7 s.
+Measured on a synthetic library of 500,000 messages and 1 GB: list chats 0.6 s, read a chat 0.1 s, find a common word 0.3 s, search every message for a text that does not exist 5 s.
 
 ### Messages
 
 - The text is in `text`, or in `attributedBody` as a typedstream archive. The decoder reads only its leading string.
-- One chat is read in date order. A search of all chats walks the row ids. Both return `next_cursor` when more is left; a search also stops after 20 seconds.
+- Messages come in date order. Row ids follow the order in which this Mac received them, which differs after an iCloud sync. `next_cursor` continues when more is left; a search also stops after 20 seconds.
 - `kind` is one of `message`, `reaction`, `reaction_removed`, `system`, `app`, `attachment`, `unsent`. `unsent` is inferred from an edit date with no text left.
 - `chat_message_join.message_date` and the index on unread rows make the chat list independent of the library size.
 

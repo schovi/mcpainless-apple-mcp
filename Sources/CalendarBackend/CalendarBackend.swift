@@ -26,7 +26,7 @@ public struct EventDraft: Equatable, Sendable {
 public struct EventRange: Equatable, Sendable {
     public let start: Date, end: Date
     public init(_ arguments: Arguments, now: Date = Date()) throws {
-        let calendar = Calendar.current
+        let calendar = DateInput.calendar
         start = try arguments.date("start")?.date ?? calendar.startOfDay(for: now)
         end = try arguments.date("end")?.rangeEnd ?? calendar.date(byAdding: .day, value: 7, to: start)!
         guard end > start else { throw AMCPError.invalid("end must be after start") }

@@ -104,16 +104,18 @@ def install(applications_directory, identity):
             sign(staging, identity or signing_identity())
             # Only now: a failed copy or signature leaves the old app installed and running.
             stop()
-            if destination.exists():
-                destination.rename(backup)
             try:
+                if destination.exists():
+                    destination.rename(backup)
                 staging.rename(destination)
-            except BaseException:
-                if backup.exists():
+            except OSError as error:
+                if backup.exists() and not destination.exists():
                     backup.rename(destination)
-                raise
+                raise RuntimeError(f'{error}. The previous app is unchanged. Open it to start the service again.')
+            # The new app is in place, so a leftover must not stop the caller from starting it.
+            shutil.rmtree(backup, ignore_errors=True)
             if backup.exists():
-                shutil.rmtree(backup)
+                print(f'Could not remove the previous version: {backup}')
         finally:
             if staging.exists():
                 shutil.rmtree(staging)
@@ -132,7 +134,7 @@ def main():
             stop()
         else:
             install(arguments.applications_dir.expanduser().resolve(), arguments.signing_identity)
-    except (RuntimeError, subprocess.CalledProcessError) as error:
+    except (OSError, RuntimeError, subprocess.CalledProcessError) as error:
         raise SystemExit(f'AMCP: {error}')
 
 

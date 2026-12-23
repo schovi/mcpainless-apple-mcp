@@ -22,14 +22,14 @@ AMCP makes no network requests and opens no port. It never writes to an Apple da
 - **Processes.** The client starts `amcp serve --stdio`, which reads no Apple data. It asks the service over a Unix socket. The service starts one helper per call, and each helper serves only its own apps.
 - **Socket.** Mode 0600 in a private directory. Both ends check that the other one runs as the same user.
 - **Consent.** Only a click in the settings window opens a macOS permission dialog. No tool can.
-- **Copies.** Notes and Messages are read from a copy in a private temporary directory. The copy is deleted after the call. The service deletes copies that a crash left behind.
+- **Copies.** Notes and Messages are read from a copy in a private temporary directory. The copy is deleted after the call. When a helper is killed or crashes, the service deletes its copy after the next timeout or at its next start.
 - **Input.** Tool arguments are bound as SQL parameters. The parsers for message and note bodies have size limits and never create archived objects.
 - **Audit.** `audit.jsonl` records each call and its outcome, without arguments or content. When AMCP cannot write the log, it refuses the call.
 
 ## Sending messages
 
 - `messages_send` exists only with write mode and a running service.
-- A native dialog shows the recipient and the full text. Return does not confirm. No answer in 45 seconds counts as declined. The client cannot answer the dialog.
+- A native dialog shows the recipient and the full text, and warns when the text is longer than its box. Return does not confirm. No answer in 45 seconds counts as declined. The client cannot answer the dialog.
 - The script that talks to Messages is fixed. Recipient and text are arguments and never become script source.
 - AMCP reports what Messages recorded. It never repeats a send with an unknown outcome.
 - **Ask before every message** can be switched off in the window or with `amcp config send-confirmation off`. No tool can change it. The audit log then records `unconfirmed`.

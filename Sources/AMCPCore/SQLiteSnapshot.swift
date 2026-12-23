@@ -1,4 +1,5 @@
 import Foundation
+import Darwin
 import CSQLite
 
 public enum SQLValue: Sendable, Equatable {
@@ -24,7 +25,7 @@ public final class SQLiteSnapshot {
     public convenience init(source: URL) throws { try self.init(source: source, afterCopy: { _ in }) }
     /// `afterCopy` runs after each copy attempt, before the source is compared again. Tests use it to change the source.
     init(source: URL, afterCopy: (Int) throws -> Void) throws {
-        directory = FileManager.default.temporaryDirectory.appendingPathComponent("amcp-\(UUID().uuidString)")
+        directory = FileManager.default.temporaryDirectory.appendingPathComponent("amcp-\(getpid())-\(UUID().uuidString)")
         try privateDirectory(directory)
         do {
             let destination = directory.appendingPathComponent(source.lastPathComponent)
@@ -61,14 +62,18 @@ public final class SQLiteSnapshot {
         }
     }
     deinit { sqlite3_close(database); try? FileManager.default.removeItem(at: directory) }
-    /// A killed process cannot run `deinit`. Removes the private copies it left behind; `age` must exceed every call deadline.
+    /// A killed process cannot run `deinit`. Removes the private copies whose process is gone, and any copy older than `age`,
+    /// because a process id can be in use again. `age` must exceed every call deadline.
     public static func removeStaleCopies(olderThan age: TimeInterval = 600, in parent: URL = FileManager.default.temporaryDirectory) {
         let manager = FileManager.default
         for entry in (try? manager.contentsOfDirectory(at: parent, includingPropertiesForKeys: [.contentModificationDateKey])) ?? [] {
             let name = entry.lastPathComponent
-            guard name.hasPrefix("amcp-"), UUID(uuidString: String(name.dropFirst(5))) != nil,
-                  let modified = try? entry.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate,
-                  modified.timeIntervalSinceNow < -age else { continue }
+            guard name.hasPrefix("amcp-"), UUID(uuidString: String(name.suffix(36))) != nil else { continue }
+            let owner = name.dropFirst(5).dropLast(37)
+            guard owner.isEmpty || Int32(owner) != nil else { continue }
+            let abandoned = Int32(owner).map { $0 > 0 && kill($0, 0) != 0 && errno == ESRCH } ?? false
+            let modified = (try? entry.resourceValues(forKeys: [.contentModificationDateKey]))?.contentModificationDate
+            guard abandoned || modified.map({ $0.timeIntervalSinceNow < -age }) == true else { continue }
             try? manager.removeItem(at: entry)
         }
     }
@@ -87,6 +92,12 @@ public final class SQLiteSnapshot {
     }
     private func execute(_ sql: String) throws { _ = try query(sql) }
     public func query(_ sql: String, _ parameters: [SQLValue] = []) throws -> [[String: SQLValue]] {
+        var rows: [[String: SQLValue]] = []
+        try forEach(sql, parameters) { rows.append($0); return true }
+        return rows
+    }
+    /// Passes one row at a time to `body`, until it returns false.
+    public func forEach(_ sql: String, _ parameters: [SQLValue] = [], _ body: ([String: SQLValue]) throws -> Bool) throws {
         var statement: OpaquePointer?
         guard sqlite3_prepare_v2(database, sql, -1, &statement, nil) == SQLITE_OK else {
             // Only a missing table or column means an unknown schema. Callers hide a domain on `unsupported`, so a damaged copy must not look like one.
@@ -107,10 +118,9 @@ public final class SQLiteSnapshot {
             }
             guard status == SQLITE_OK else { throw AMCPError.invalid("Invalid database parameter") }
         }
-        var rows: [[String: SQLValue]] = []
         while true {
             let status = sqlite3_step(statement)
-            if status == SQLITE_DONE { return rows }
+            if status == SQLITE_DONE { return }
             guard status == SQLITE_ROW else { throw AMCPError.unavailable("Cannot read database copy") }
             var row: [String: SQLValue] = [:]
             for index in 0..<sqlite3_column_count(statement) {
@@ -125,7 +135,7 @@ public final class SQLiteSnapshot {
                 default: row[name] = .null
                 }
             }
-            rows.append(row)
+            guard try body(row) else { return }
         }
     }
     public func columns(_ table: String) throws -> Set<String> {

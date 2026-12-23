@@ -128,10 +128,12 @@ public actor Application {
               let mode = target["mode"]?.string, let address = target["target"]?.string, let service = target["service"]?.string,
               case .array(let handles) = target["participants"] else { throw AMCPError.unavailable("Cannot resolve the recipient") }
         let text = try arguments.requiredString("text")
-        let people = handles.compactMap(\.string).map { handle in index?.name(for: handle).map { "\($0) (\(handle))" } ?? handle }.joined(separator: ", ")
+        // Bounded, so that the dialog keeps its buttons on the screen.
+        let everyone = handles.compactMap(\.string).map { handle in index?.name(for: handle).map { "\($0) (\(handle))" } ?? handle }
+        let people = everyone.prefix(12).joined(separator: ", ") + (everyone.count > 12 ? " and \(everyone.count - 12) more" : "")
         // Another person can name a group. A line break in that name could push the real participants out of the dialog.
-        let name = target["name"]?.string?.components(separatedBy: .newlines).joined(separator: " ")
-        let preview = SendPreview(title: name ?? people, detail: "\(people) · \(mode == "chat" ? "group conversation" : service)", text: text)
+        let name = target["name"]?.string?.components(separatedBy: .newlines).joined(separator: " ").prefix(80)
+        let preview = SendPreview(title: name.map(String.init) ?? people, detail: "\(people) · \(mode == "chat" ? "group conversation" : service)", text: text)
         // The dialog can stay open for most of a minute; keep that wait off the actor and the cooperative pool.
         let confirmed = try await !confirm ? true : withCheckedThrowingContinuation { (continuation: CheckedContinuation<Bool, any Error>) in
             DispatchQueue.global().async { continuation.resume(with: Result { try sender.confirm(preview) }) }

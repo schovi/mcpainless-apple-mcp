@@ -29,8 +29,15 @@ public struct DateInput: Equatable, Sendable {
         self.date = date
     }
 
+    /// ISO dates and EventKit due dates are Gregorian. `Calendar.current` can be Buddhist or Islamic, where the year 2026 is another time.
+    public static var calendar: Calendar {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = .current
+        return calendar
+    }
+
     /// The exclusive end of a range that names this date: a plain date includes its whole day.
-    public var rangeEnd: Date { dayOnly ? Calendar.current.date(byAdding: .day, value: 1, to: date) ?? date : date }
+    public var rangeEnd: Date { dayOnly ? Self.calendar.date(byAdding: .day, value: 1, to: date) ?? date : date }
 
     /// ISO 8601 in the local time zone, the only date format in tool results.
     public static func text(_ date: Date, dayOnly: Bool = false) -> String {

@@ -97,6 +97,21 @@ private func note(_ parts: [(String, Data)]) -> Data {
     #expect(try NoteDecoder.markdown(deep).count < 100)
 }
 
+@Test func splitRunsShareOnePairOfMarkers() throws {
+    let link = bytes(9, Data("https://x.invalid".utf8))
+    let data = note([("Hel", number(5, 1)), ("lo", number(5, 1)), (" ", Data()), ("my ", link), ("site", link), ("\n", Data()), ("a\n", number(5, 1)), ("b", number(5, 1))])
+    #expect(try NoteDecoder.markdown(data) == "**Hello** [my site](https://x.invalid)\n**a**\n**b**")
+}
+
+@Test func shortNotesCannotGrowIntoHugeMarkdown() throws {
+    let type = String(repeating: "t", count: 100_000)
+    let marks = note([(String(repeating: "\u{FFFC}", count: 200_000), bytes(12, bytes(2, Data(type.utf8))))])
+    #expect(throws: AMCPError.self) { try NoteDecoder.markdown(marks) }
+    let links = note([(String(repeating: "x\n", count: 100_000), bytes(9, Data(String(repeating: "u", count: 4_000).utf8)))])
+    #expect(throws: AMCPError.self) { try NoteDecoder.markdown(links) }
+    #expect(throws: AMCPError.self) { try NoteDecoder.markdown(note([(String(repeating: "x\n", count: 100_000), style(100, indent: 16))])) }
+}
+
 @Test func mutatedNotesNeverTrap() throws {
     // Mutates the protobuf, not the gzip wrapper, whose checksum would reject every change first.
     let plain = bytes(2, number(2, 0) + bytes(3, bytes(2, Data("Title\nitem 😀".utf8)) + bytes(5, number(1, 6) + style(0)) + bytes(5, number(1, 7) + style(103, indent: 2, done: true))))

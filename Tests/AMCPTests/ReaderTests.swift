@@ -270,9 +270,10 @@ private func executeSQL(_ sql: String, at url: URL) {
     // Search in one chat ignores case and accents and never leaves the chat.
     #expect(try page("messages_search", ["query": .string("vecere"), "until": .string("2026-12-20")]).ids == ["d1"])
     #expect(try page("messages_search", ["query": .string("fixture")]).ids.isEmpty)
-    // A cursor of the other kind is refused instead of restarting somewhere else.
+    // Without a chat the order is by date too, although the newest message has the lowest row id here.
+    guard case .object(let latest) = try reader.call("messages_search", arguments: ["query": .string("večeře"), "limit": .number(1)]) else { Issue.record("Expected messages"); return }
+    #expect(try latest["messages"]?.encoded().contains(#""id":"d0""#) == true)
     #expect(throws: AMCPError.self) { try page("messages_thread", ["cursor": .string("5")]) }
-    #expect(throws: AMCPError.self) { try reader.call("messages_search", arguments: ["query": .string("x"), "cursor": .string("5:5")]) }
     guard case .array(let unread) = try reader.call("messages_chats", arguments: ["unread_only": .bool(true)]) else { Issue.record("Expected chats"); return }
     #expect(unread.count == 2)
     executeSQL("UPDATE message SET is_read = 1 WHERE guid = 'd0'", at: database)

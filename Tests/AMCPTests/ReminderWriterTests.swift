@@ -61,7 +61,20 @@ private final class MemoryReminderStore: ReminderWritingStore {
 }
 
 @Test func dueFilterSkipsRemindersWithoutADate() throws {
-    let noon = try DateInput("2026-12-24T12:00").date, day = try DateInput("2026-12-24")
-    #expect(isDue(nil, after: nil, before: nil) && !isDue(nil, after: day.date, before: nil) && !isDue(nil, after: nil, before: noon))
-    #expect(isDue(noon, after: day.date, before: day.rangeEnd) && isDue(noon, after: noon, before: nil) && !isDue(noon, after: nil, before: noon))
+    let noon = try DateInput("2026-12-24T12:00"), day = try DateInput("2026-12-24")
+    let atNoon = ReminderDraft.components(noon), allDay = ReminderDraft.components(day)
+    #expect(DueDate.matches(nil, after: nil, before: nil) && !DueDate.matches(nil, after: day.date, before: nil) && !DueDate.matches(nil, after: nil, before: noon.date))
+    #expect(DueDate.matches(atNoon, after: day.date, before: day.rangeEnd) && DueDate.matches(atNoon, after: noon.date, before: nil) && !DueDate.matches(atNoon, after: nil, before: noon.date))
+    // Due today without a time: not overdue at noon, overdue tomorrow, and part of today's range.
+    #expect(!DueDate.matches(allDay, after: nil, before: noon.date) && DueDate.matches(allDay, after: nil, before: day.rangeEnd) && DueDate.matches(allDay, after: noon.date, before: nil))
+}
+
+@Test func dueDatesIgnoreTheCalendarOfTheMac() throws {
+    let input = try DateInput("2026-12-24T15:00")
+    var components = ReminderDraft.components(input)
+    #expect(components.year == 2026)
+    // The components can carry any calendar object; the numbers in them are Gregorian.
+    components.calendar = Calendar(identifier: .buddhist)
+    #expect(DueDate(components)?.date == input.date)
+    #expect(DateInput.calendar.identifier == .gregorian)
 }

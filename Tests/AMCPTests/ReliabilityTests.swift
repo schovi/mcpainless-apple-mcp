@@ -70,7 +70,16 @@ private func execute(_ sql: String, at url: URL) {
     let stale = try make("amcp-\(UUID().uuidString)", age: 3600)
     let active = try make("amcp-\(UUID().uuidString)", age: 5)
     let unrelated = try make("amcp-install-\(UUID().uuidString)", age: 3600)
+    // A process that ended cannot use its copy; a running one still can.
+    let ended = Process()
+    ended.executableURL = URL(fileURLWithPath: "/usr/bin/true")
+    try ended.run()
+    ended.waitForExit()
+    let abandoned = try make("amcp-\(ended.processIdentifier)-\(UUID().uuidString)", age: 5)
+    let own = try make("amcp-\(getpid())-\(UUID().uuidString)", age: 5)
     SQLiteSnapshot.removeStaleCopies(in: parent)
+    #expect(!FileManager.default.fileExists(atPath: abandoned.path))
+    #expect(FileManager.default.fileExists(atPath: own.path))
     #expect(!FileManager.default.fileExists(atPath: stale.path))
     #expect(FileManager.default.fileExists(atPath: active.path))
     #expect(FileManager.default.fileExists(atPath: unrelated.path))
@@ -88,6 +97,19 @@ private func execute(_ sql: String, at url: URL) {
         _ = try await application.call("notes_folders", arguments: [:])
         Issue.record("A stuck helper must fail the call")
     } catch AMCPError.unavailable(let message) { #expect(message.contains("timed out")) }
+    #expect(Date().timeIntervalSince(started) < 10)
+}
+
+@Test func oversizedHelperOutputIsRefused() async throws {
+    let directory = try temporaryDirectory()
+    defer { try? FileManager.default.removeItem(at: directory) }
+    let helper = directory.appendingPathComponent("amcp-reader-helper")
+    try Data("#!/bin/sh\nexec /usr/bin/yes\n".utf8).write(to: helper)
+    try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: helper.path)
+    let application = await Application(paths: DataPaths(root: directory, messages: fixture("chat.db"), notes: fixture("NoteStore.sqlite")), helperDirectory: directory, helperDeadline: 20)
+    let started = Date()
+    await #expect(throws: AMCPError.self) { try await application.call("notes_folders", arguments: [:]) }
+    // Stopped by the size limit, long before the deadline.
     #expect(Date().timeIntervalSince(started) < 10)
 }
 

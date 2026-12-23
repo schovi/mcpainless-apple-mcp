@@ -53,6 +53,6 @@ amcp uninstall-agent              # remove the service
 
 ```sh
 make stop
-rm -r /Applications/AMCP.app "$HOME/Library/Application Support/amcp"
 tccutil reset All cz.schovi.amcp
+rm -r /Applications/AMCP.app "$HOME/Library/Application Support/amcp"
 ```

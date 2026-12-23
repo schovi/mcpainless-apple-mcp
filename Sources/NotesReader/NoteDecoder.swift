@@ -9,7 +9,7 @@ public enum NoteDecoder {
     /// `attachment` names an embedded object from its identifier and type, for example a hashtag or a link title.
     public static func markdown(_ compressed: Data, attachment: (_ identifier: String?, _ type: String) -> String? = { _, _ in nil }) throws -> String {
         let note = try note(compressed)
-        return MarkdownRenderer.render(try text(in: note), runs: try (note.fields[5] ?? []).map(AttributeRun.init), attachment: attachment)
+        return try MarkdownRenderer.render(try text(in: note), runs: try (note.fields[5] ?? []).map(AttributeRun.init), attachment: attachment)
     }
     private static func note(_ compressed: Data) throws -> ProtoFields {
         let root = try ProtoFields(gunzip(compressed))

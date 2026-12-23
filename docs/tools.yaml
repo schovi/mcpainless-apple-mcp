@@ -136,7 +136,7 @@ tools:
       openWorldHint: false
       readOnlyHint: true
       title: "Search messages"
-    description: "Find messages by text, newest first, in all chats or in one chat_id."
+    description: "Find messages by text, newest first, in all chats or in one chat_id. When scan_complete is false, older messages are left: call again with next_cursor."
     inputSchema:
       additionalProperties: false
       properties:
@@ -358,7 +358,7 @@ tools:
       openWorldHint: false
       readOnlyHint: true
       title: "Find reminders"
-    description: "Find reminders by text, list, completion or due date. Without arguments it returns all of them: open ones first, then by due date. For overdue reminders use completed=false and due_before with the current time."
+    description: "Find reminders by text, list, completion or due date. Order: open ones first, then by due date. total counts every match; raise limit or narrow the search when it exceeds the returned reminders. For overdue reminders use completed=false and due_before with the current time."
     inputSchema:
       additionalProperties: false
       properties:

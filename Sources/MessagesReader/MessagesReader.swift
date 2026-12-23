@@ -22,10 +22,8 @@ public struct MessagesReader: Sendable {
             // Never answer a contact query with unfiltered chats.
             guard (arguments["contact"] == nil) == (contactKeys == nil) else { throw AMCPError.invalid("contact filter requires Contacts") }
             let unreadOnly = arguments["unread_only"]?.boolean == true
-            // The join table repeats the date and Messages indexes unread rows, so this never reads the messages of a large library.
-            let date = try database.columns("chat_message_join").contains("message_date")
-                ? "CASE WHEN j.message_date > 0 THEN j.message_date ELSE (SELECT m.date FROM message m WHERE m.ROWID = j.message_id) END"
-                : "(SELECT m.date FROM message m WHERE m.ROWID = j.message_id)"
+            // Messages indexes unread rows, so with the dates from the join table this never reads the messages of a large library.
+            let date = try Self.joinDate(database)
             let rows = try database.query("""
                 WITH unread AS (
                     SELECT j.chat_id AS chat, COUNT(*) AS number FROM message m JOIN chat_message_join j ON j.message_id = m.ROWID
@@ -59,73 +57,75 @@ public struct MessagesReader: Sendable {
         guard ["messages_thread", "messages_search"].contains(tool) else { throw AMCPError.invalid("Unknown Messages tool") }
         let search = tool == "messages_search" ? try arguments.requiredString("query") : nil
         let chat = search == nil ? try arguments.requiredString("chat_id") : arguments["chat_id"]?.string
+        let date = try Self.joinDate(database)
         var parameters: [SQLValue] = []
-        var predicate = "1 = 1"
+        var predicates: [String] = []
         if let chat {
-            guard try !database.query("SELECT 1 AS found FROM chat WHERE guid = ?", [.text(chat)]).isEmpty else { throw AMCPError.unavailable("Chat not found; list chats with messages_chats") }
-            predicate = "c.guid = ?"
-            parameters.append(.text(chat))
+            guard case .integer(let row) = try database.query("SELECT ROWID AS row_id FROM chat WHERE guid = ?", [.text(chat)]).first?["row_id"] else {
+                throw AMCPError.unavailable("Chat not found; list chats with messages_chats")
+            }
+            predicates.append("j.chat_id = ?")
+            parameters.append(.integer(row))
         }
+        var filters: [String] = []
         for (bound, comparison) in [(try arguments.date("since")?.date, ">="), (try arguments.date("until")?.rangeEnd, "<")] {
             guard let bound else { continue }
             // Rows from old systems store seconds, newer rows nanoseconds.
-            predicate += " AND (CASE WHEN m.date >= 1000000000000 THEN m.date / 1000000000.0 ELSE m.date END) \(comparison) ?"
+            filters.append("(CASE WHEN date >= 1000000000000 THEN date / 1000000000.0 ELSE date END) \(comparison) ?")
             parameters.append(.real(bound.timeIntervalSinceReferenceDate))
+        }
+        if let cursor = arguments["cursor"]?.string {
+            let parts = cursor.split(separator: ":").map { Int64($0) }
+            guard parts.count == 2, let date = parts[0], let row = parts[1] else { throw AMCPError.invalid("cursor must be the next_cursor of an earlier result") }
+            filters.append("(date, id) < (?, ?)")
+            parameters += [.integer(date), .integer(row)]
         }
         let available = try database.columns("message")
         let optional = ["associated_message_type", "associated_message_guid", "item_type", "balloon_bundle_id", "cache_has_attachments",
                         "date_edited", "thread_originator_guid"].filter(available.contains)
-        // One chat is read in date order. A search of every chat walks the whole table, so it pages on the primary key, which needs no index and no sort.
-        // CROSS JOIN fixes the join order in SQLite: left to its own plan, the search sorted the whole table for every page.
-        let byDate = chat != nil
-        var position: (date: Int64, row: Int64) = (.max, .max)
-        if let cursor = arguments["cursor"]?.string {
-            let parts = cursor.split(separator: ":").map { Int64($0) }
-            guard parts.count == (byDate ? 2 : 1), let row = parts.last ?? nil, row > 0, let date = parts[0] else { throw AMCPError.invalid("cursor must be the next_cursor of an earlier result of the same tool") }
-            position = (byDate ? date : .max, row)
-        }
         let started = Date()
         var results: [(row: Int64, message: [String: JSON])] = []
-        var seen: Set<Int64> = []
-        var scanComplete = false
-        // Search decodes attributed bodies too, so it cannot filter text in SQL without losing matches.
-        scan: while results.count < limit {
-            guard Date().timeIntervalSince(started) < Self.scanBudget else { break }
-            let rows = try database.query("""
-                SELECT m.ROWID AS row_id, m.guid AS id, c.guid AS chat_id, h.id AS sender,
-                       m.text, m.attributedBody, m.date, m.is_from_me, m.is_read\(optional.map { ", m.\($0)" }.joined())
-                FROM \(byDate ? "chat c CROSS JOIN chat_message_join j ON j.chat_id = c.ROWID CROSS JOIN message m ON m.ROWID = j.message_id"
-                               : "message m CROSS JOIN chat_message_join j ON j.message_id = m.ROWID CROSS JOIN chat c ON c.ROWID = j.chat_id")
-                LEFT JOIN handle h ON h.ROWID = m.handle_id
-                WHERE \(predicate) AND \(byDate ? "(m.date, m.ROWID) < (?, ?) ORDER BY m.date DESC, m.ROWID DESC" : "m.ROWID < ? ORDER BY m.ROWID DESC") LIMIT 500
-                """, parameters + (byDate ? [.integer(position.date), .integer(position.row)] : [.integer(position.row)]))
-            if rows.isEmpty { scanComplete = true; break }
-            for row in rows {
-                guard case .integer(let identifier) = row["row_id"] else { continue }
-                position.row = identifier
-                if case .integer(let date) = row["date"] { position.date = date }
-                // One message joined to several chats appears once.
-                guard seen.insert(identifier).inserted else { continue }
-                var object: [String: JSON] = [:]
-                for key in ["id", "chat_id", "sender"] { object[key] = row[key]?.json ?? .null }
-                for key in ["is_from_me", "is_read"] { object[key] = .bool(row[key] == .integer(1)) }
-                var text: String?
-                if let plain = row["text"]?.string, !plain.isEmpty { text = plain }
-                else if let blob = row["attributedBody"]?.data {
-                    do { text = try AttributedBodyDecoder.decode(blob) }
-                    catch { object["decode_error"] = .string("Unsupported attributedBody") }
-                }
-                // U+FFFC stands for an attachment and U+FFFD for app content. Neither is text.
-                text = text?.replacingOccurrences(of: "\u{FFFC}", with: "").replacingOccurrences(of: "\u{FFFD}", with: "")
-                if text?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty == true { text = nil }
-                if let search, !(text?.localizedStandardContains(search) ?? false) { continue }
-                object["text"] = text.map(JSON.string) ?? .null
-                object["date"] = Self.isoDate(row["date"])
-                for (key, value) in Self.classification(row, hasText: text != nil, decoded: object["decode_error"] == nil) { object[key] = value }
-                results.append((identifier, object))
-                if results.count == limit { break scan }
+        var position: (date: Int64, row: Int64) = (0, 0)
+        var scanComplete = true
+        var batch: [(row: Int64, chat: Int64, date: Int64)] = []
+        /// Reads the bodies of one batch, in its order. Returns false when the scan must stop before the end.
+        func readBatch() throws -> Bool {
+            defer { batch = [] }
+            guard !batch.isEmpty else { return true }
+            var rows: [Int64: [String: SQLValue]] = [:]
+            for row in try database.query("""
+                SELECT m.ROWID AS row_id, m.guid AS id, h.id AS sender, m.text, m.attributedBody, m.date, m.is_from_me, m.is_read\(optional.map { ", m.\($0)" }.joined())
+                FROM message m LEFT JOIN handle h ON h.ROWID = m.handle_id WHERE m.ROWID IN (\(batch.map { _ in "?" }.joined(separator: ",")))
+                """, batch.map { .integer($0.row) }) {
+                if case .integer(let identifier) = row["row_id"] { rows[identifier] = row }
             }
+            for entry in batch {
+                position = (entry.date, entry.row)
+                guard let row = rows[entry.row], let message = try message(row, matching: search) else { continue }
+                results.append((entry.row, message.merging(["chat_id": chats[entry.chat] ?? .null]) { $1 }))
+                if results.count == limit { return false }
+            }
+            return Date().timeIntervalSince(started) < Self.scanBudget
         }
+        var chats: [Int64: JSON] = [:]
+        for row in try database.query("SELECT ROWID AS row_id, guid FROM chat") {
+            if case .integer(let identifier) = row["row_id"] { chats[identifier] = row["guid"]?.json }
+        }
+        // Row ids follow the order in which this Mac received the messages, not their dates, so the order comes from the dates.
+        // Only the small join rows are sorted. A search reads bodies batch by batch and decodes them here, because SQL cannot match attributedBody.
+        try database.forEach("""
+            SELECT id, chat, date FROM (
+                SELECT j.message_id AS id, MIN(j.chat_id) AS chat, COALESCE(MAX(\(date)), 0) AS date FROM chat_message_join j
+                \(predicates.isEmpty ? "" : "WHERE " + predicates.joined(separator: " AND ")) GROUP BY j.message_id)
+            \(filters.isEmpty ? "" : "WHERE " + filters.joined(separator: " AND ")) ORDER BY date DESC, id DESC
+            """, parameters) { row in
+            guard case .integer(let identifier) = row["id"], case .integer(let chat) = row["chat"], case .integer(let date) = row["date"] else { return true }
+            batch.append((identifier, chat, date))
+            guard batch.count == (search == nil ? limit : 500) else { return true }
+            scanComplete = try readBatch()
+            return scanComplete
+        }
+        if scanComplete { scanComplete = try readBatch() }
         let attachments = try attachments(of: results.map(\.row), in: database)
         let messages = JSON.array(results.map { result in
             var message = result.message
@@ -134,8 +134,33 @@ public struct MessagesReader: Sendable {
         })
         var response: [String: JSON] = ["messages": messages, "scan_complete": .bool(scanComplete)]
         // More rows remain: either the limit or the time budget stopped the scan.
-        if !scanComplete { response["next_cursor"] = .string(byDate ? "\(position.date):\(position.row)" : "\(position.row)") }
+        if !scanComplete { response["next_cursor"] = .string("\(position.date):\(position.row)") }
         return .object(response)
+    }
+
+    /// The join table repeats the message date, except in rows from before it had that column.
+    private static func joinDate(_ database: SQLiteSnapshot) throws -> String {
+        let stored = "(SELECT m.date FROM message m WHERE m.ROWID = j.message_id)"
+        return try database.columns("chat_message_join").contains("message_date") ? "CASE WHEN j.message_date > 0 THEN j.message_date ELSE \(stored) END" : stored
+    }
+
+    /// Nil when the text does not match `search`.
+    private func message(_ row: [String: SQLValue], matching search: String?) throws -> [String: JSON]? {
+        var object: [String: JSON] = ["id": row["id"]?.json ?? .null, "sender": row["sender"]?.json ?? .null]
+        for key in ["is_from_me", "is_read"] { object[key] = .bool(row[key] == .integer(1)) }
+        var text: String?
+        if let plain = row["text"]?.string, !plain.isEmpty { text = plain }
+        else if let blob = row["attributedBody"]?.data {
+            do { text = try AttributedBodyDecoder.decode(blob) }
+            catch { object["decode_error"] = .string("Unsupported attributedBody") }
+        }
+        // U+FFFC stands for an attachment and U+FFFD for app content. Neither is text.
+        text = text?.replacingOccurrences(of: "\u{FFFC}", with: "").replacingOccurrences(of: "\u{FFFD}", with: "")
+        if text?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty == true { text = nil }
+        if let search, !(text?.localizedStandardContains(search) ?? false) { return nil }
+        object["text"] = text.map(JSON.string) ?? .null
+        object["date"] = Self.isoDate(row["date"])
+        return object.merging(Self.classification(row, hasText: text != nil, decoded: object["decode_error"] == nil)) { $1 }
     }
 
     /// File name, type and size of each attachment. The file content is never read.

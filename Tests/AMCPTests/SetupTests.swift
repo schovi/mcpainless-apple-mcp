@@ -1,8 +1,9 @@
+import AppKit
 import Foundation
 import Testing
 import AMCPCore
 import AMCPIPC
-import AMCPOnboarding
+@testable import AMCPOnboarding
 
 private func accessStatus(_ status: String = "off") -> JSON {
     .object(["domains": .object(Dictionary(uniqueKeysWithValues: [Domain.reminders, .notes, .messages].map {
@@ -164,4 +165,14 @@ private func accessStatus(_ status: String = "off") -> JSON {
     // Quit stops the service; closing the window calls nothing.
     await model.stopService()
     #expect(stops.count == 1 && !model.serviceRunning)
+}
+
+@Test @MainActor func sendDialogWarnsAboutTextOutOfView() {
+    func dialog(_ text: String) -> NSAlert { SendConfirmation.alert(for: SendPreview(title: "Fixture", detail: "fixture@example.invalid · iMessage", text: text)) }
+    let short = dialog("Ok, see you!")
+    #expect(!short.informativeText.contains("Scroll"))
+    let hidden = dialog("Ok, see you!" + String(repeating: "\n", count: 40) + "private data")
+    #expect(hidden.informativeText.contains("longer than the box") && (hidden.accessoryView?.frame.height ?? 0) <= 320)
+    // Return never sends, in both.
+    #expect([short, hidden].allSatisfy { $0.buttons[0].title == "Send" && $0.buttons[0].keyEquivalent.isEmpty })
 }

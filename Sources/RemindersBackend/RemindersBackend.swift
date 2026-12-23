@@ -9,7 +9,7 @@ public struct ReminderSortKey: Comparable, Sendable {
         self.completed = completed; self.due = due; self.created = created; self.identifier = identifier
     }
     init(_ reminder: EKReminder) {
-        self.init(completed: reminder.isCompleted, due: reminder.dueDateComponents.flatMap { Calendar.current.date(from: $0) },
+        self.init(completed: reminder.isCompleted, due: DueDate(reminder.dueDateComponents)?.date,
                   created: reminder.creationDate, identifier: reminder.calendarItemIdentifier)
     }
     public static func < (a: Self, b: Self) -> Bool {
@@ -78,11 +78,11 @@ public final class RemindersBackend {
                 }
                 let result = reminders.filter { reminder in
                     (completed == nil || reminder.isCompleted == completed) &&
-                    isDue(ReminderSortKey(reminder).due, after: dueAfter, before: dueBefore) &&
+                    DueDate.matches(reminder.dueDateComponents, after: dueAfter, before: dueBefore) &&
                     (query == nil || (reminder.title ?? "").localizedStandardContains(query!) ||
                      (reminder.notes ?? "").localizedStandardContains(query!))
                 }.sorted { ReminderSortKey($0) < ReminderSortKey($1) }
-                continuation.resume(returning: .array(result.prefix(limit).map(Self.json)))
+                continuation.resume(returning: .object(["reminders": .array(result.prefix(limit).map(Self.json)), "total": .number(Double(result.count))]))
             }
         }
     }
@@ -96,7 +96,7 @@ public final class RemindersBackend {
             "priority": .string(ReminderDraft.priorityName(reminder.priority)),
             "due": .null,
         ]
-        if let due = reminder.dueDateComponents, let date = Calendar.current.date(from: due) { object["due"] = .string(DateInput.text(date, dayOnly: due.hour == nil)) }
+        if let due = DueDate(reminder.dueDateComponents) { object["due"] = .string(DateInput.text(due.date, dayOnly: due.dayOnly)) }
         if let date = reminder.completionDate { object["completed_at"] = .string(DateInput.text(date)) }
         if let url = reminder.url { object["url"] = .string(url.absoluteString) }
         if reminder.hasRecurrenceRules { object["recurring"] = .bool(true) }
@@ -104,11 +104,26 @@ public final class RemindersBackend {
     }
 }
 
-/// `before` is exclusive. A reminder without a due date never matches a due filter.
-func isDue(_ due: Date?, after: Date?, before: Date?) -> Bool {
-    guard after != nil || before != nil else { return true }
-    guard let due else { return false }
-    return due >= after ?? .distantPast && due < before ?? .distantFuture
+/// When a reminder is due. Without a time it is due all day, so it is not overdue before that day ends.
+struct DueDate {
+    let date: Date, dayOnly: Bool
+    init?(_ components: DateComponents?) {
+        guard var components, components.year != nil else { return nil }
+        components.calendar = nil
+        dayOnly = components.hour == nil
+        // The stored time zone belongs to a time. A plain date is the same date everywhere.
+        if dayOnly { components.timeZone = nil }
+        guard let date = DateInput.calendar.date(from: components) else { return nil }
+        self.date = date
+    }
+    /// `before` is exclusive. A reminder without a due date never matches a due filter.
+    static func matches(_ components: DateComponents?, after: Date?, before: Date?) -> Bool {
+        guard after != nil || before != nil else { return true }
+        guard let due = DueDate(components) else { return false }
+        guard due.dayOnly else { return due.date >= after ?? .distantPast && due.date < before ?? .distantFuture }
+        let end = DateInput.calendar.date(byAdding: .day, value: 1, to: due.date) ?? due.date
+        return end > after ?? .distantPast && end <= before ?? .distantFuture
+    }
 }
 
 @MainActor
@@ -149,7 +164,7 @@ private struct EventKitWritingStore: ReminderWritingStore {
             reminder.dueDateComponents = draft.due
             // Reminders notifies through an alarm, not through the due date. Location alarms stay.
             for alarm in reminder.alarms ?? [] where alarm.absoluteDate != nil { reminder.removeAlarm(alarm) }
-            if let due = draft.due, due.hour != nil, let date = Calendar.current.date(from: due) { reminder.addAlarm(EKAlarm(absoluteDate: date)) }
+            if let due = DueDate(draft.due), !due.dayOnly { reminder.addAlarm(EKAlarm(absoluteDate: due.date)) }
         }
         do { try store.save(reminder, commit: true) }
         catch { throw AMCPError.unavailable("Reminders did not save the change: \(error.localizedDescription)") }
